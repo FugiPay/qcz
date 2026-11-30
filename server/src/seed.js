@@ -10,7 +10,7 @@ import Request from './models/Request.js';
 const TAG = '[seed]';
 const daysAgo = (d, h = 0) => new Date(Date.now() - d * 864e5 - h * 36e5);
 
-const AREAS = ['Kabulonga, Lusaka', 'Woodlands, Lusaka', 'Northmead, Lusaka', 'Ndola CBD', 'Kitwe Parklands', 'Livingstone Town', 'Chilanga', 'Kabwe Town'];
+const AREAS = ['Town Centre, Mazabuka', 'Kaonga, Mazabuka', 'Hillside, Mazabuka', 'Nakambala, Mazabuka', 'Highlanders, Mazabuka', 'Plan 2000, Mazabuka', 'Kabulonga, Lusaka', 'Chilanga'];
 const providers = [
   { fullName: 'Chanda Mwamba', businessName: 'Mwamba Plumbing Works', services: ['Plumbing & Pipefitting'], area: AREAS[0], experienceYears: 9, status: 'verified' },
   { fullName: 'Joseph Banda', businessName: 'Banda Electrical', services: ['Electrical and Wiring', 'Solar & Backup Power'], area: AREAS[1], experienceYears: 12, status: 'verified' },
@@ -18,7 +18,7 @@ const providers = [
   { fullName: 'Patrick Zulu', businessName: 'PZ Welding & Fabrication', services: ['Welding & Fabrication'], area: AREAS[3], experienceYears: 15, status: 'verified' },
   { fullName: 'Grace Tembo', businessName: 'Tembo Paints & Tiles', services: ['Painting & Tiling'], area: AREAS[4], experienceYears: 7, status: 'verified' },
   { fullName: 'Kennedy Lungu', services: ['Appliance / Fridge / AC'], area: AREAS[5], experienceYears: 5, status: 'pending' },
-  { fullName: 'Mutale Sakala', services: ['General Handyman', 'Painting & Tiling'], area: AREAS[0], experienceYears: 3, status: 'pending' },
+  { fullName: 'Mutale Sakala', services: ['General Handyman', 'Painting & Tiling'], area: AREAS[6], experienceYears: 3, status: 'pending' },
   { fullName: 'Bwalya Chola', services: ['Electrical and Wiring'], area: AREAS[1], experienceYears: 2, status: 'rejected' },
 ].map((p, i) => ({
   ...p,
@@ -38,9 +38,9 @@ const requests = [
   { fullName: 'Agnes Kasonde', service: 'Solar & Backup Power', area: AREAS[3], description: 'Install 3kW solar system for a shop', when: 'Not urgent', budget: 'Over K10,000', status: 'matched' },
   { fullName: 'Daniel Moyo', service: 'Welding & Fabrication', area: AREAS[4], description: 'Make a security gate and window burglar bars', when: 'This week', budget: 'K2,000 - K10,000', status: 'matched' },
   { fullName: 'Esther Simwanza', service: 'Carpentry & Joining', area: AREAS[0], description: 'Repair wardrobe doors and fit a new kitchen cabinet', when: 'Tomorrow', budget: 'K500 - K2,000', status: 'closed' },
-  { fullName: 'Peter Chileshe', service: 'General Handyman', area: AREAS[1], description: 'Fix gate lock and hang curtain rails', when: 'Not urgent', status: 'closed' },
+  { fullName: 'Peter Chileshe', service: 'General Handyman', area: AREAS[7], description: 'Fix gate lock and hang curtain rails', when: 'Not urgent', status: 'closed' },
   { fullName: 'Lucy Mwale', service: 'Plumbing & Pipefitting', area: AREAS[2], description: 'Blocked toilet and slow drain', when: 'Today - Urgent', budget: 'Under K200', status: 'closed' },
-  { fullName: 'Brian Katongo', service: 'Electrical and Wiring', area: AREAS[0], description: 'Rewire a small office, 6 sockets and lights', when: 'This week', budget: 'K2,000 - K10,000', status: 'new' },
+  { fullName: 'Brian Katongo', service: 'Electrical and Wiring', area: AREAS[6], description: 'Rewire a small office, 6 sockets and lights', when: 'This week', budget: 'K2,000 - K10,000', status: 'new' },
 ].map((r, i) => ({
   ...r,
   phone: `097000020${String(i).padStart(2, '0')}`,
