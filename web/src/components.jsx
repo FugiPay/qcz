@@ -9,10 +9,18 @@ export const Field = ({ label, hint, error, children }) => (
   </label>
 );
 
+export const Section = ({ title, children }) => (
+  <fieldset className="section-box">
+    <legend>{title}</legend>
+    {children}
+  </fieldset>
+);
+
 export const Success = ({ message, onAgain }) => (
   <div className="card success">
+    <div className="tick">✓</div>
     <h2>Thank you!</h2>
     <p>{message}</p>
-    <button onClick={onAgain}>Submit another</button>
+    <button className="btn" onClick={onAgain}>Submit another</button>
   </div>
 );

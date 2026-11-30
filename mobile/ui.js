@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet } from 'react-native';
 import { Picker } from '@react-native-picker/picker';
 
-export const colors = { brand: '#0b6b8a', accent: '#f59e0b', bg: '#f4f8fa' };
+export const colors = { brand: '#0a4f66', accent: '#f59e0b', bg: '#f4f8fa' };
 
 export const Field = ({ label, hint, error, children }) => (
   <View style={s.field}>
@@ -42,9 +42,9 @@ export const s = StyleSheet.create({
   label: { fontWeight: '600', marginBottom: 4 },
   hint: { color: '#5b6b73', fontSize: 12, marginBottom: 4 },
   error: { color: '#b42318', fontSize: 12, marginTop: 4 },
-  input: { borderWidth: 1, borderColor: '#c3cfd5', borderRadius: 8, padding: 10, backgroundColor: '#fff' },
+  input: { borderWidth: 1, borderColor: '#c3cfd5', borderRadius: 10, padding: 12, backgroundColor: '#fff' },
   pickerWrap: { borderWidth: 1, borderColor: '#c3cfd5', borderRadius: 8, backgroundColor: '#fff' },
-  btn: { backgroundColor: colors.brand, padding: 14, borderRadius: 8, alignItems: 'center', marginVertical: 6 },
+  btn: { backgroundColor: colors.brand, padding: 14, borderRadius: 10, alignItems: 'center', marginVertical: 6 },
   btnSecondary: { backgroundColor: '#e3edf1' },
   btnText: { color: '#fff', fontWeight: '700' },
   check: { flexDirection: 'row', alignItems: 'flex-start', paddingVertical: 6 },

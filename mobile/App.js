@@ -21,19 +21,19 @@ export default function App() {
   );
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg, paddingTop: Platform.OS === 'android' ? RNStatusBar.currentHeight : 0 }}>
-      <StatusBar style="dark" />
-      <View style={{ backgroundColor: '#fff', paddingTop: 10 }}>
-        <Text style={{ textAlign: 'center', fontSize: 20, fontWeight: '800', color: colors.brand }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: '#073a4c', paddingTop: Platform.OS === 'android' ? RNStatusBar.currentHeight : 0, }}>
+      <StatusBar style="light" />
+      <View style={{ backgroundColor: '#073a4c', paddingTop: 12 }}>
+        <Text style={{ textAlign: 'center', fontSize: 20, fontWeight: '800', color: '#fff', paddingBottom: 10 }}>
           Quick Connect <Text style={{ color: colors.accent }}>Zambia</Text>
         </Text>
-        <View style={{ flexDirection: 'row' }}>
+        <View style={{ backgroundColor: '#fff', flexDirection: 'row' }}>
           <Tab id="home" label="Home" />
           <Tab id="client" label="Find artisan" />
           <Tab id="provider" label="Join" />
         </View>
       </View>
-      <ScrollView contentContainerStyle={{ padding: 16 }} keyboardShouldPersistTaps="handled">
+      <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ padding: 16 }} keyboardShouldPersistTaps="handled">
         {err ? (
           <View><Text style={{ color: '#b42318', marginBottom: 8 }}>{err}</Text><Button title="Retry" onPress={load} /></View>
         ) : !meta ? (

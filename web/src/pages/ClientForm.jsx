@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { api } from '../api.js';
-import { Field, Success } from '../components.jsx';
+import { Field, Section, Success } from '../components.jsx';
 
 const empty = { fullName: '', phone: '', area: '', areaOther: '', landmark: '', service: '', description: '', when: '', budget: '' };
 
@@ -28,12 +28,15 @@ export default function ClientForm({ meta }) {
   return (
     <form className="card" onSubmit={submit}>
       <h2>Request a provider</h2>
-      <p className="hint">QCZ does not charge you. Your name and phone number are only shared with your matched provider.</p>
+      <p className="muted">Tell us what you need in Mazabuka and we will connect you to a verified provider. QCZ does not charge you, and your name and phone number are only shared with your matched provider.</p>
       {errors.form && <p className="error">{errors.form}</p>}
+      <Section title="Your details">
       <Field label="Full name *" error={errors.fullName}><input value={f.fullName} onChange={set('fullName')} placeholder="Mary Phiri" /></Field>
       <Field label="Phone (WhatsApp / Call) *" hint="We will call this number to confirm your request" error={errors.phone}>
         <input inputMode="tel" value={f.phone} onChange={set('phone')} placeholder="0976 000 000" />
       </Field>
+      </Section>
+      <Section title="Where is the job?">
       <Field label="Area in Mazabuka *" error={errors.area}>
         <select value={f.area} onChange={set('area')}>
           <option value="">Choose…</option>
@@ -43,6 +46,8 @@ export default function ClientForm({ meta }) {
         {f.area === '__other' && <input value={f.areaOther} onChange={set('areaOther')} placeholder="Type your area" />}
       </Field>
       <Field label="Exact location / landmark (optional)"><input value={f.landmark} onChange={set('landmark')} placeholder="Near Shoprite, House 12" /></Field>
+      </Section>
+      <Section title="The job">
       <Field label="Service needed *" error={errors.service}>
         <select value={f.service} onChange={set('service')}>
           <option value="">Choose…</option>
@@ -64,7 +69,8 @@ export default function ClientForm({ meta }) {
           {meta.budgets.map((b) => <option key={b}>{b}</option>)}
         </select>
       </Field>
-      <button disabled={busy}>{busy ? 'Sending…' : 'Submit request'}</button>
+      </Section>
+      <button className="btn btn-lg" disabled={busy}>{busy ? 'Sending…' : 'Submit request'}</button>
     </form>
   );
 }

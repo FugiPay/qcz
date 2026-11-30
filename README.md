@@ -12,6 +12,10 @@ Replaces the two Google Forms with an app. Same questions, validated, stored in 
 cd server && cp .env.example .env   # set JWT_SECRET and ADMIN_PASSWORD
 npm install && npm run dev
 
+# Optional demo data (8 providers, 10 requests; re-run any time, real data is never touched)
+#   npm run seed            # add demo data
+#   npm run seed -- --clear # remove demo data
+
 # Web (proxies /api to :5000)
 cd web && npm install && npm run dev      # open http://localhost:5173/#admin for the dashboard
 
@@ -27,4 +31,3 @@ Server on Render (set env vars, MongoDB Atlas), web on Firebase Hosting with `VI
 ## Notes
 - The second page of each Google Form was only partly readable, so artisan fields beyond the NRC/phone/area section (services, experience, MoMo number, terms) are my best guess. Adjust `server/src/models/Provider.js` and the two provider forms to match.
 - NRC is stored with `select: false` and only returned to the admin endpoint.
-# qcz
