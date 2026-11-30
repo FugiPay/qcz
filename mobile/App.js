@@ -4,21 +4,27 @@ import { StatusBar } from 'expo-status-bar';
 import { api } from './api';
 import { colors, Button } from './ui';
 import BrowseScreen from './BrowseScreen';
-import JoinScreen from './JoinScreen';
+import ClientScreen from './ClientScreen';
+import ProviderScreen from './ProviderScreen';
 
 export default function App() {
   const [tab, setTab] = useState('home');
   const [category, setCategory] = useState('');
+  const [prefill, setPrefill] = useState({ service: '', provider: null });
   const [meta, setMeta] = useState(null);
   const [err, setErr] = useState('');
 
   const load = () => { setErr(''); api.meta().then(setMeta).catch(() => setErr('Cannot reach the server. Check your connection.')); };
   useEffect(load, []);
   const openCategory = (id) => { setCategory(id); setTab('browse'); };
+  const requestService = (service = '', provider = null) => { setPrefill({ service, provider }); setTab('request'); };
 
   const Tab = ({ id, label }) => (
-    <TouchableOpacity onPress={() => (id === 'browse' ? openCategory('') : setTab(id))} style={{ flex: 1, padding: 12, borderBottomWidth: 3, borderBottomColor: tab === id ? colors.accent : 'transparent' }}>
-      <Text style={{ textAlign: 'center', fontWeight: '700', color: colors.brand }}>{label}</Text>
+    <TouchableOpacity
+      onPress={() => (id === 'browse' ? openCategory('') : id === 'request' ? requestService() : setTab(id))}
+      style={{ flex: 1, padding: 12, borderBottomWidth: 3, borderBottomColor: tab === id ? colors.accent : 'transparent' }}
+    >
+      <Text style={{ textAlign: 'center', fontWeight: '700', color: colors.brand, fontSize: 13 }}>{label}</Text>
     </TouchableOpacity>
   );
 
@@ -32,7 +38,8 @@ export default function App() {
         <View style={{ backgroundColor: '#fff', flexDirection: 'row' }}>
           <Tab id="home" label="Home" />
           <Tab id="browse" label="Browse" />
-          <Tab id="join" label="List yourself" />
+          <Tab id="request" label="Request" />
+          <Tab id="provider" label="Join" />
         </View>
       </View>
       <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ padding: 16 }} keyboardShouldPersistTaps="handled">
@@ -42,8 +49,8 @@ export default function App() {
           <ActivityIndicator color={colors.brand} />
         ) : tab === 'home' ? (
           <View>
-            <Text style={{ fontSize: 24, fontWeight: '800', marginBottom: 8 }}>Find people you can call</Text>
-            <Text style={{ marginBottom: 16 }}>Artisans, maids and garden boys, errand runners, rides to Lusaka, and people who handle houses and apartments.</Text>
+            <Text style={{ fontSize: 24, fontWeight: '800', marginBottom: 8 }}>Find people you can trust</Text>
+            <Text style={{ marginBottom: 16 }}>Artisans, maids and garden boys, errand runners, rides to Lusaka, and people who handle houses and apartments. Connected in 30 minutes during working hours.</Text>
             {meta.categories.map((c) => (
               <TouchableOpacity key={c.id} onPress={() => openCategory(c.id)} style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 14, padding: 14, marginBottom: 10, borderWidth: 1, borderColor: '#dde5ea' }}>
                 <Text style={{ fontSize: 26, marginRight: 12 }}>{c.icon}</Text>
@@ -53,14 +60,17 @@ export default function App() {
                 </View>
               </TouchableOpacity>
             ))}
-            <Button title="List yourself" secondary onPress={() => setTab('join')} />
+            <Button title="Request a provider" onPress={() => requestService()} />
+            <Button title="I am a provider" secondary onPress={() => setTab('provider')} />
             <Button title="Call / WhatsApp 0976392848" secondary onPress={() => Linking.openURL('tel:0976392848')} />
-            <Text style={{ color: '#5b6b73', marginTop: 8, fontSize: 12 }}>QCZ is a directory. We list people but do not employ, supervise or guarantee them. Agree prices and terms directly and take sensible precautions.</Text>
+            <Text style={{ color: '#5b6b73', marginTop: 8, fontSize: 12 }}>Sun–Thu 08:00–17:00 · Fri 08:00–14:00 · Sat off. QCZ is a connector, not an employer. We do not employ, supervise or guarantee providers.</Text>
           </View>
         ) : tab === 'browse' ? (
-          <BrowseScreen key={category} meta={meta} initialCategory={category} onJoin={() => setTab('join')} />
+          <BrowseScreen key={category} meta={meta} initialCategory={category} onRequest={requestService} />
+        ) : tab === 'request' ? (
+          <ClientScreen key={`${prefill.service}-${prefill.provider?.id || ''}`} meta={meta} prefillService={prefill.service} prefillProvider={prefill.provider} />
         ) : (
-          <JoinScreen meta={meta} />
+          <ProviderScreen meta={meta} />
         )}
       </ScrollView>
     </SafeAreaView>
