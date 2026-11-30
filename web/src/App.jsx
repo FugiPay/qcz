@@ -3,6 +3,8 @@ import { api, money } from './api.js';
 import Browse from './pages/Browse.jsx';
 import ClientForm from './pages/ClientForm.jsx';
 import ProviderForm from './pages/ProviderForm.jsx';
+import Subscribe from './pages/Subscribe.jsx';
+import PayResult from './pages/PayResult.jsx';
 import Admin from './pages/Admin.jsx';
 
 const CLIENT_STEPS = [
@@ -84,6 +86,7 @@ export default function App() {
   const query = new URLSearchParams(queryStr);
   const [meta, setMeta] = useState(null);
   const [err, setErr] = useState('');
+  const payResult = location.pathname.startsWith('/pay-result');
 
   useEffect(() => {
     api.meta().then(setMeta).catch(() => setErr('Cannot reach the server. Please try again shortly.'));
@@ -104,21 +107,24 @@ export default function App() {
             {link('browse', 'Browse')}
             {link('request', 'Request')}
             {link('provider', 'Join as provider')}
+            {link('subscribe', 'Plans')}
           </nav>
         </div>
       </header>
 
       <main>
         {err && <div className="container"><p className="alert">{err}</p></div>}
-        {meta && page === 'home' && <Home meta={meta} go={go} />}
-        {meta && page === 'browse' && <div className="container"><Browse key={hash} meta={meta} initialCategory={query.get('category') || ''} go={go} /></div>}
-        {meta && page === 'request' && (
+        {meta && payResult && <PayResult meta={meta} />}
+        {meta && !payResult && page === 'home' && <Home meta={meta} go={go} />}
+        {meta && !payResult && page === 'browse' && <div className="container"><Browse key={hash} meta={meta} initialCategory={query.get('category') || ''} go={go} /></div>}
+        {meta && !payResult && page === 'request' && (
           <div className="container narrow">
             <ClientForm key={hash} meta={meta} prefill={{ service: query.get('service') || '', provider: query.get('provider') || '', providerName: query.get('name') || '' }} />
           </div>
         )}
-        {meta && page === 'provider' && <div className="container narrow"><ProviderForm meta={meta} /></div>}
-        {meta && page === 'admin' && <div className="container"><Admin meta={meta} /></div>}
+        {meta && !payResult && page === 'provider' && <div className="container narrow"><ProviderForm meta={meta} /></div>}
+        {meta && !payResult && page === 'subscribe' && <Subscribe meta={meta} />}
+        {meta && !payResult && page === 'admin' && <div className="container"><Admin meta={meta} /></div>}
         {!meta && !err && <p className="center muted">Loading…</p>}
       </main>
 
@@ -132,6 +138,7 @@ export default function App() {
             <strong>Contact</strong>
             <p>Call / WhatsApp <a href="tel:0976392848">0976 392 848</a></p>
             <p>Sun–Thu 08:00–17:00 · Fri 08:00–14:00 · Sat off</p>
+            <p><a href="#admin" className="muted">Staff login</a></p>
           </div>
         </div>
       </footer>
