@@ -20,7 +20,7 @@ small { display: block; color: var(--muted); font-size: .8rem; }
 .nav { position: sticky; top: 0; z-index: 10; background: rgba(255,255,255,.92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
 .nav-inner { display: flex; justify-content: space-between; align-items: center; min-height: 64px; flex-wrap: wrap; gap: 4px 12px; padding-block: 6px; }
 .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--brand-d); font-weight: 600; font-size: 1.05rem; }
-.brand b { color: var(--accent-d); }
+.brand-text b { color: var(--accent-d); font-weight: 700; }
 .logo { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: var(--brand); color: #fff; font-weight: 800; }
 .nav nav { display: flex; gap: 6px; }
 .nav nav a { text-decoration: none; padding: 8px 14px; border-radius: 8px; color: var(--text); font-weight: 500; font-size: .95rem; }
@@ -143,8 +143,22 @@ tr:hover td { background: #fafcfd; }
 @media (max-width: 420px) {
   .container { padding: 0 14px; }
   .cta .btn { width: 100%; text-align: center; }
-  .brand b { display: none; }
+  .brand-text b { display: none; }
   .filters select, .toolbar select { width: 100%; }
   .toolbar .seg { width: 100%; } .seg button { flex: 1; padding: 8px 6px; font-size: .85rem; }
   .section-box { padding: 14px 12px 4px; }
 }
+
+/* Directory */
+.service.big { padding: 18px; align-items: flex-start; }
+.service.big small { display: block; font-weight: 400; color: var(--muted); margin-top: 2px; }
+.catbar { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0 10px; margin-top: 12px; scrollbar-width: thin; }
+.catbar button { flex: none; border: 1px solid var(--line); background: #fff; padding: 8px 14px; border-radius: 99px; font: inherit; font-weight: 600; color: var(--text); cursor: pointer; white-space: nowrap; }
+.catbar button:hover { border-color: var(--brand); }
+.catbar button.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.details { margin: 0; color: var(--text); font-size: .93rem; }
+.contact { display: flex; gap: 8px; margin-top: auto; }
+.contact .btn { flex: 1; text-align: center; text-decoration: none; padding: 10px 12px; font-size: .92rem; }
+.contact .btn-call { flex: 2; }
+.btn-wa { background: #1faa59; } .btn-wa:hover { background: #17884a; }
+.link-danger { background: none; border: 0; color: var(--bad); font: inherit; font-size: .85rem; cursor: pointer; text-decoration: underline; padding: 4px; }

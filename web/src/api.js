@@ -14,12 +14,12 @@ const authH = (t) => ({ Authorization: `Bearer ${t}` });
 
 export const api = {
   meta: () => req('/meta'),
-  artisans: (params = {}) => req('/providers?' + new URLSearchParams(Object.entries(params).filter(([, v]) => v))),
-  createRequest: (b) => req('/requests', { method: 'POST', body: JSON.stringify(b) }),
-  createProvider: (b) => req('/providers', { method: 'POST', body: JSON.stringify(b) }),
+  listings: (params = {}) => req('/listings?' + new URLSearchParams(Object.entries(params).filter(([, v]) => v))),
+  createListing: (b) => req('/listings', { method: 'POST', body: JSON.stringify(b) }),
   login: (password) => req('/admin/login', { method: 'POST', body: JSON.stringify({ password }) }),
-  adminRequests: (t) => req('/admin/requests', { headers: authH(t) }),
-  adminProviders: (t) => req('/admin/providers', { headers: authH(t) }),
-  patchRequest: (t, id, b) => req(`/admin/requests/${id}`, { method: 'PATCH', body: JSON.stringify(b), headers: authH(t) }),
-  patchProvider: (t, id, b) => req(`/admin/providers/${id}`, { method: 'PATCH', body: JSON.stringify(b), headers: authH(t) }),
+  adminListings: (t) => req('/admin/listings', { headers: authH(t) }),
+  patchListing: (t, id, b) => req(`/admin/listings/${id}`, { method: 'PATCH', body: JSON.stringify(b), headers: authH(t) }),
+  deleteListing: (t, id) => req(`/admin/listings/${id}`, { method: 'DELETE', headers: authH(t) }),
 };
+
+export const waLink = (phone) => `https://wa.me/${String(phone).replace(/^0/, '260').replace('+', '')}`;

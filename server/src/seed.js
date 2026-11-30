@@ -1,69 +1,60 @@
-// Demo data for Quick Connect Zambia.
-//   npm run seed          -> replaces previous demo data with a fresh set
+// Demo listings for the Quick Connect Zambia directory.
+//   npm run seed            -> replaces previous demo data with a fresh set
 //   npm run seed -- --clear -> removes demo data only
-// Only documents whose notes start with "[seed]" are touched; real submissions are never deleted.
+// Only documents whose notes start with "[seed]" are touched; real listings are never deleted.
 import 'dotenv/config';
 import mongoose from 'mongoose';
-import Provider from './models/Provider.js';
-import Request from './models/Request.js';
+import Listing from './models/Listing.js';
 
 const TAG = '[seed]';
-const daysAgo = (d, h = 0) => new Date(Date.now() - d * 864e5 - h * 36e5);
+const daysAgo = (d) => new Date(Date.now() - d * 864e5);
 
-const AREAS = ['Town Centre, Mazabuka', 'Kaonga, Mazabuka', 'Hillside, Mazabuka', 'Nakambala, Mazabuka', 'Highlanders, Mazabuka', 'Plan 2000, Mazabuka', 'Kabulonga, Lusaka', 'Chilanga'];
-const providers = [
-  { fullName: 'Chanda Mwamba', businessName: 'Mwamba Plumbing Works', services: ['Plumbing & Pipefitting'], area: AREAS[0], experienceYears: 9, status: 'verified' },
-  { fullName: 'Joseph Banda', businessName: 'Banda Electrical', services: ['Electrical and Wiring', 'Solar & Backup Power'], area: AREAS[1], experienceYears: 12, status: 'verified' },
-  { fullName: 'Misozi Phiri', services: ['Carpentry & Joining'], area: AREAS[2], experienceYears: 6, status: 'verified' },
-  { fullName: 'Patrick Zulu', businessName: 'PZ Welding & Fabrication', services: ['Welding & Fabrication'], area: AREAS[3], experienceYears: 15, status: 'verified' },
-  { fullName: 'Grace Tembo', businessName: 'Tembo Paints & Tiles', services: ['Painting & Tiling'], area: AREAS[4], experienceYears: 7, status: 'verified' },
-  { fullName: 'Kennedy Lungu', services: ['Appliance / Fridge / AC'], area: AREAS[5], experienceYears: 5, status: 'pending' },
-  { fullName: 'Mutale Sakala', services: ['General Handyman', 'Painting & Tiling'], area: AREAS[6], experienceYears: 3, status: 'pending' },
-  { fullName: 'Bwalya Chola', services: ['Electrical and Wiring'], area: AREAS[1], experienceYears: 2, status: 'rejected' },
-].map((p, i) => ({
-  ...p,
-  nrc: `00000${i + 1}/00/1`,
-  phone: `097000010${i + 1}`,
-  momoNumber: `097000010${i + 1}`,
-  agreedToTerms: true,
-  notes: `${TAG} demo provider`,
-  createdAt: daysAgo(20 - i * 2),
-}));
+const L = (category, fullName, services, area, details, extra = {}) => ({ category, fullName, services, area, details, status: 'verified', ...extra });
 
-const requests = [
-  { fullName: 'Mary Phiri', service: 'Plumbing & Pipefitting', area: AREAS[0], landmark: 'Near the main market', description: 'Kitchen tap is leaking', when: 'Today - Urgent', budget: 'K200 - K500', status: 'new' },
-  { fullName: 'Isaac Mulenga', service: 'Electrical and Wiring', area: AREAS[1], description: 'No power in two bedrooms, breaker keeps tripping', when: 'Today - Anytime', budget: 'K500 - K2,000', status: 'new' },
-  { fullName: 'Ruth Daka', service: 'Painting & Tiling', area: AREAS[2], landmark: 'House 12, behind the school', description: '2-bedroom house needs painting inside', when: 'This week', budget: 'K2,000 - K10,000', status: 'contacted' },
-  { fullName: 'Felix Nkhata', service: 'Appliance / Fridge / AC', area: AREAS[5], description: 'Fridge not cooling', when: 'Tomorrow', budget: 'K200 - K500', status: 'contacted' },
-  { fullName: 'Agnes Kasonde', service: 'Solar & Backup Power', area: AREAS[3], description: 'Install 3kW solar system for a shop', when: 'Not urgent', budget: 'Over K10,000', status: 'matched' },
-  { fullName: 'Daniel Moyo', service: 'Welding & Fabrication', area: AREAS[4], description: 'Make a security gate and window burglar bars', when: 'This week', budget: 'K2,000 - K10,000', status: 'matched' },
-  { fullName: 'Esther Simwanza', service: 'Carpentry & Joining', area: AREAS[0], description: 'Repair wardrobe doors and fit a new kitchen cabinet', when: 'Tomorrow', budget: 'K500 - K2,000', status: 'closed' },
-  { fullName: 'Peter Chileshe', service: 'General Handyman', area: AREAS[7], description: 'Fix gate lock and hang curtain rails', when: 'Not urgent', status: 'closed' },
-  { fullName: 'Lucy Mwale', service: 'Plumbing & Pipefitting', area: AREAS[2], description: 'Blocked toilet and slow drain', when: 'Today - Urgent', budget: 'Under K200', status: 'closed' },
-  { fullName: 'Brian Katongo', service: 'Electrical and Wiring', area: AREAS[6], description: 'Rewire a small office, 6 sockets and lights', when: 'This week', budget: 'K2,000 - K10,000', status: 'new' },
-].map((r, i) => ({
-  ...r,
-  phone: `097000020${String(i).padStart(2, '0')}`,
-  notes: `${TAG} demo request`,
-  createdAt: daysAgo(Math.floor(i / 2), i * 3),
+const data = [
+  // Artisans
+  L('artisans', 'Chanda Mwamba', ['Plumbing & Pipefitting'], 'Town Centre, Mazabuka', 'Leaks, blocked drains, geyser and tap installation. Same-day call-outs.', { businessName: 'Mwamba Plumbing Works', experienceYears: 9 }),
+  L('artisans', 'Joseph Banda', ['Electrical and Wiring', 'Solar & Backup Power'], 'Kaonga, Mazabuka', 'House wiring, DB boards, solar and inverter installs.', { businessName: 'Banda Electrical', experienceYears: 12 }),
+  L('artisans', 'Patrick Zulu', ['Welding & Fabrication'], 'Nakambala, Mazabuka', 'Gates, burglar bars, steel doors and trailers.', { businessName: 'PZ Welding & Fabrication', experienceYears: 15 }),
+  L('artisans', 'Grace Tembo', ['Painting & Tiling'], 'Highlanders, Mazabuka', 'Interior and exterior painting, floor and wall tiling.', { businessName: 'Tembo Paints & Tiles', experienceYears: 7 }),
+  // Domestic help
+  L('domestic', 'Mary Tembo', ['Maid / House help', 'Nanny / Childminder'], 'Hillside, Mazabuka', 'Live-out, Monday to Friday. References available.', { experienceYears: 6 }),
+  L('domestic', 'Joseph Mulenga', ['Garden boy / Gardener'], 'Plan 2000, Mazabuka', 'Lawns, hedges, flower and vegetable beds. Available weekends too.', { experienceYears: 4 }),
+  L('domestic', 'Agnes Phiri', ['Cleaner', 'Laundry & Ironing'], 'Kaonga, Mazabuka', 'Once-off or weekly cleaning. Brings own supplies on request.', { experienceYears: 3 }),
+  // Errands
+  L('errands', 'Felix Nkhata', ['Errand runner', 'Delivery / Courier'], 'Town Centre, Mazabuka', 'On a motorbike. Deliveries and errands around Mazabuka town.', {}),
+  L('errands', 'Esther Daka', ['Shopping & queueing'], 'Highlanders, Mazabuka', 'Bank, ZRA, utility and shop queues so you do not have to.', {}),
+  // Transport
+  L('transport', 'Peter Chileshe', ['Mazabuka → Lusaka', 'Lusaka → Mazabuka'], 'Town Centre, Mazabuka', 'Toyota Noah, 6 seats. Leaves Mazabuka most mornings around 06:00, returns from Lusaka at 15:00. Call to book a seat.', {}),
+  L('transport', 'Lucy Mwale', ['Mazabuka → Lusaka'], 'Hillside, Mazabuka', 'Travelling to Lusaka every Friday at 07:00. Seats and small parcels.', {}),
+  L('transport', 'Brian Katongo', ['Other trips / Hire'], 'Kabulonga, Lusaka', 'Car hire with driver for trips around Lusaka and the Southern Province.', {}),
+  // Houses & apartments
+  L('property', 'Ruth Banda', ['Houses for rent', 'Apartments'], 'Town Centre, Mazabuka', 'Houses, flats and rooms to rent in Mazabuka town and Hillside.', { businessName: 'Banda Properties' }),
+  L('property', 'Daniel Moyo', ['Houses for sale'], 'Kaonga, Mazabuka', 'Houses for sale in Mazabuka and surrounding areas. Viewings by appointment.', {}),
+  // Not shown publicly
+  L('artisans', 'Kennedy Lungu', ['Appliance / Fridge / AC'], 'Plan 2000, Mazabuka', 'Fridge and AC repairs.', { status: 'pending', experienceYears: 5 }),
+  L('domestic', 'Mutale Sakala', ['Maid / House help'], 'Kabulonga, Lusaka', 'Full-time or part-time.', { status: 'pending' }),
+  L('artisans', 'Bwalya Chola', ['Electrical and Wiring'], 'Kaonga, Mazabuka', 'Wiring jobs.', { status: 'rejected' }),
+].map((l, i) => ({
+  ...l,
+  phone: `09700001${String(i).padStart(2, '0')}`,
+  whatsapp: i % 3 === 0 ? undefined : `09700001${String(i).padStart(2, '0')}`,
+  consentPublic: true,
+  notes: `${TAG} demo listing`,
+  createdAt: daysAgo(30 - i),
 }));
 
 async function main() {
   await mongoose.connect(process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/qcz');
   const tagged = { notes: new RegExp(`^\\${TAG}`) };
-  const removedP = (await Provider.deleteMany(tagged)).deletedCount;
-  const removedR = (await Request.deleteMany(tagged)).deletedCount;
-  console.log(`Removed ${removedP} demo providers and ${removedR} demo requests`);
+  const removed = (await Listing.deleteMany(tagged)).deletedCount;
+  // Clean up demo data left by the earlier matching-service version of the app
+  const legacy = await Promise.all(['providers', 'requests'].map((c) => mongoose.connection.db.collection(c).deleteMany(tagged).then((r) => r.deletedCount)));
+  console.log(`Removed ${removed} demo listings (and ${legacy[0] + legacy[1]} legacy demo records)`);
 
   if (!process.argv.includes('--clear')) {
-    const created = await Provider.insertMany(providers);
-    // Link some requests to the verified artisan who offers that service, as if picked from the directory.
-    const linked = requests.map((r, i) => {
-      const match = created.find((p) => p.status === 'verified' && p.services.includes(r.service));
-      return match && i % 2 === 0 ? { ...r, requestedProvider: match._id } : r;
-    });
-    await Request.insertMany(linked);
-    console.log(`Seeded ${providers.length} providers and ${requests.length} requests`);
+    await Listing.insertMany(data);
+    console.log(`Seeded ${data.length} listings (${data.filter((d) => d.status === 'verified').length} visible in the directory)`);
   }
   await mongoose.disconnect();
 }

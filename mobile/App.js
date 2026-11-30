@@ -3,28 +3,27 @@ import { SafeAreaView, ScrollView, View, Text, TouchableOpacity, Linking, Activi
 import { StatusBar } from 'expo-status-bar';
 import { api } from './api';
 import { colors, Button } from './ui';
-import ClientScreen from './ClientScreen';
-import ArtisansScreen from './ArtisansScreen';
-import ProviderScreen from './ProviderScreen';
+import BrowseScreen from './BrowseScreen';
+import JoinScreen from './JoinScreen';
 
 export default function App() {
   const [tab, setTab] = useState('home');
+  const [category, setCategory] = useState('');
   const [meta, setMeta] = useState(null);
   const [err, setErr] = useState('');
-  const [prefill, setPrefill] = useState({ service: '', provider: null });
-  const requestService = (service = '', provider = null) => { setPrefill({ service, provider }); setTab('client'); };
 
   const load = () => { setErr(''); api.meta().then(setMeta).catch(() => setErr('Cannot reach the server. Check your connection.')); };
   useEffect(load, []);
+  const openCategory = (id) => { setCategory(id); setTab('browse'); };
 
   const Tab = ({ id, label }) => (
-    <TouchableOpacity onPress={() => setTab(id)} style={{ flex: 1, padding: 12, borderBottomWidth: 3, borderBottomColor: tab === id ? colors.accent : 'transparent' }}>
+    <TouchableOpacity onPress={() => (id === 'browse' ? openCategory('') : setTab(id))} style={{ flex: 1, padding: 12, borderBottomWidth: 3, borderBottomColor: tab === id ? colors.accent : 'transparent' }}>
       <Text style={{ textAlign: 'center', fontWeight: '700', color: colors.brand }}>{label}</Text>
     </TouchableOpacity>
   );
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: '#073a4c', paddingTop: Platform.OS === 'android' ? RNStatusBar.currentHeight : 0, }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: '#073a4c', paddingTop: Platform.OS === 'android' ? RNStatusBar.currentHeight : 0 }}>
       <StatusBar style="light" />
       <View style={{ backgroundColor: '#073a4c', paddingTop: 12 }}>
         <Text style={{ textAlign: 'center', fontSize: 20, fontWeight: '800', color: '#fff', paddingBottom: 10 }}>
@@ -32,9 +31,8 @@ export default function App() {
         </Text>
         <View style={{ backgroundColor: '#fff', flexDirection: 'row' }}>
           <Tab id="home" label="Home" />
-          <Tab id="artisans" label="Browse" />
-          <Tab id="client" label="Request" />
-          <Tab id="provider" label="Join" />
+          <Tab id="browse" label="Browse" />
+          <Tab id="join" label="List yourself" />
         </View>
       </View>
       <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ padding: 16 }} keyboardShouldPersistTaps="handled">
@@ -44,20 +42,25 @@ export default function App() {
           <ActivityIndicator color={colors.brand} />
         ) : tab === 'home' ? (
           <View>
-            <Text style={{ fontSize: 24, fontWeight: '800', marginBottom: 8 }}>Verified service providers across Zambia</Text>
-            <Text style={{ marginBottom: 16 }}>No fee for clients. Agree the price and pay the provider directly. We connect you within 30 minutes during working hours.</Text>
-            <Button title="Browse artisans" onPress={() => setTab('artisans')} />
-            <Button title="Request a provider" secondary onPress={() => requestService('')} />
-            <Button title="I am an artisan" secondary onPress={() => setTab('provider')} />
+            <Text style={{ fontSize: 24, fontWeight: '800', marginBottom: 8 }}>Find people you can call</Text>
+            <Text style={{ marginBottom: 16 }}>Artisans, maids and garden boys, errand runners, rides to Lusaka, and people who handle houses and apartments.</Text>
+            {meta.categories.map((c) => (
+              <TouchableOpacity key={c.id} onPress={() => openCategory(c.id)} style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 14, padding: 14, marginBottom: 10, borderWidth: 1, borderColor: '#dde5ea' }}>
+                <Text style={{ fontSize: 26, marginRight: 12 }}>{c.icon}</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontWeight: '700', fontSize: 16 }}>{c.name}</Text>
+                  <Text style={{ color: '#5b6b73', fontSize: 12 }}>{c.blurb}</Text>
+                </View>
+              </TouchableOpacity>
+            ))}
+            <Button title="List yourself" secondary onPress={() => setTab('join')} />
             <Button title="Call / WhatsApp 0976392848" secondary onPress={() => Linking.openURL('tel:0976392848')} />
-            <Text style={{ color: '#5b6b73', marginTop: 8 }}>Sun–Thu 08:00–17:00 · Fri 08:00–14:00 · Sat off</Text>
+            <Text style={{ color: '#5b6b73', marginTop: 8, fontSize: 12 }}>QCZ is a directory. We list people but do not employ, supervise or guarantee them. Agree prices and terms directly and take sensible precautions.</Text>
           </View>
-        ) : tab === 'artisans' ? (
-          <ArtisansScreen meta={meta} onRequest={requestService} />
-        ) : tab === 'client' ? (
-          <ClientScreen key={`${prefill.service}-${prefill.provider?.id || ''}`} meta={meta} prefillService={prefill.service} prefillProvider={prefill.provider} />
+        ) : tab === 'browse' ? (
+          <BrowseScreen key={category} meta={meta} initialCategory={category} onJoin={() => setTab('join')} />
         ) : (
-          <ProviderScreen meta={meta} />
+          <JoinScreen meta={meta} />
         )}
       </ScrollView>
     </SafeAreaView>

@@ -1,0 +1,79 @@
+import React, { useEffect, useState } from 'react';
+import { Text, View, ScrollView, TouchableOpacity, ActivityIndicator, Linking } from 'react-native';
+import { api, waLink } from './api';
+import { Input, Select, Button, colors } from './ui';
+
+const initials = (n) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
+
+export default function BrowseScreen({ meta, initialCategory = '', onJoin }) {
+  const [category, setCategory] = useState(initialCategory);
+  const [service, setService] = useState('');
+  const [q, setQ] = useState('');
+  const [list, setList] = useState(null);
+  const [err, setErr] = useState('');
+  const cat = meta.categories.find((c) => c.id === category);
+
+  useEffect(() => { setService(''); }, [category]);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      api.listings({ category, service, q }).then((l) => { setList(l); setErr(''); }).catch(() => setErr('Could not load the directory.'));
+    }, 300);
+    return () => clearTimeout(t);
+  }, [category, service, q]);
+
+  const Chip = ({ id, label }) => (
+    <TouchableOpacity onPress={() => setCategory(id)} style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 99, marginRight: 8, borderWidth: 1, borderColor: category === id ? colors.brand : '#dde5ea', backgroundColor: category === id ? colors.brand : '#fff' }}>
+      <Text style={{ fontWeight: '600', color: category === id ? '#fff' : '#14232b' }}>{label}</Text>
+    </TouchableOpacity>
+  );
+
+  return (
+    <View>
+      <Text style={{ fontSize: 22, fontWeight: '800', marginBottom: 4 }}>{cat ? cat.name : 'Browse the directory'}</Text>
+      <Text style={{ color: '#5b6b73', marginBottom: 12 }}>{cat ? cat.blurb : 'People offering services, with a number to reach them.'}</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+        <Chip id="" label="All" />
+        {meta.categories.map((c) => <Chip key={c.id} id={c.id} label={`${c.icon} ${c.name}`} />)}
+      </ScrollView>
+      <Input value={q} onChangeText={setQ} placeholder="Search by name, area or details" style={{ marginBottom: 10 }} />
+      {cat ? <View style={{ marginBottom: 12 }}><Select value={service} onChange={setService} options={cat.services} placeholder={`All in ${cat.name}`} /></View> : null}
+
+      {err ? <Text style={{ color: '#b42318' }}>{err}</Text> : null}
+      {!list && !err ? <ActivityIndicator color={colors.brand} /> : null}
+      {list && !list.length ? (
+        <View style={{ padding: 20, alignItems: 'center' }}>
+          <Text style={{ color: '#5b6b73', marginBottom: 8 }}>Nobody is listed here yet.</Text>
+          <Button title="Be the first to list yourself" onPress={onJoin} />
+        </View>
+      ) : null}
+
+      {(list || []).map((a) => {
+        const name = a.businessName || a.fullName;
+        return (
+          <View key={a.id} style={{ backgroundColor: '#fff', borderRadius: 14, padding: 16, marginBottom: 12, borderWidth: 1, borderColor: '#dde5ea' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 10 }}>
+              <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.brand, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+                <Text style={{ color: '#fff', fontWeight: '700' }}>{initials(name)}</Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontWeight: '700', fontSize: 16 }}>{name}</Text>
+                {a.businessName ? <Text style={{ color: '#5b6b73', fontSize: 12 }}>{a.fullName}</Text> : null}
+              </View>
+            </View>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 6 }}>
+              {a.services.map((sv) => (
+                <Text key={sv} style={{ backgroundColor: '#e6f1f5', color: colors.brand, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 99, marginRight: 6, marginBottom: 6, fontSize: 12, overflow: 'hidden' }}>{sv}</Text>
+              ))}
+            </View>
+            {a.details ? <Text style={{ marginBottom: 6 }}>{a.details}</Text> : null}
+            <Text style={{ color: '#5b6b73', marginBottom: 10 }}>📍 {a.area}{a.experienceYears ? `  ·  ${a.experienceYears} yrs experience` : ''}</Text>
+            <View style={{ flexDirection: 'row' }}>
+              <View style={{ flex: 2, marginRight: 8 }}><Button title={`📞 Call ${a.phone}`} onPress={() => Linking.openURL(`tel:${a.phone}`)} /></View>
+              <View style={{ flex: 1 }}><Button title="WhatsApp" secondary onPress={() => Linking.openURL(waLink(a.whatsapp || a.phone))} /></View>
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}

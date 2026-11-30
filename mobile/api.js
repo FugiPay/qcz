@@ -10,7 +10,8 @@ async function req(path, opts = {}) {
 
 export const api = {
   meta: () => req('/meta'),
-  artisans: (params = {}) => req('/providers?' + new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString()),
-  createRequest: (b) => req('/requests', { method: 'POST', body: JSON.stringify(b) }),
-  createProvider: (b) => req('/providers', { method: 'POST', body: JSON.stringify(b) }),
+  listings: (params = {}) => req('/listings?' + new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString()),
+  createListing: (b) => req('/listings', { method: 'POST', body: JSON.stringify(b) }),
 };
+
+export const waLink = (phone) => `https://wa.me/${String(phone).replace(/^0/, '260').replace('+', '')}`;

@@ -1,30 +1,24 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { api } from '../api.js';
-
-const waLink = (phone) => `https://wa.me/${phone.replace(/^0/, '260').replace('+', '')}`;
+import { api, waLink } from '../api.js';
 
 export default function Admin({ meta }) {
   const [token, setToken] = useState(() => sessionStorage.getItem('qcz_token') || '');
   const [pw, setPw] = useState('');
-  const [tab, setTab] = useState('requests');
-  const [requests, setRequests] = useState([]);
-  const [providers, setProviders] = useState([]);
+  const [rows, setRows] = useState([]);
   const [q, setQ] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [catFilter, setCatFilter] = useState('');
   const [err, setErr] = useState('');
 
   const load = useCallback(async () => {
-    try {
-      const [r, p] = await Promise.all([api.adminRequests(token), api.adminProviders(token)]);
-      setRequests(r); setProviders(p); setErr('');
-    } catch (e) {
+    try { setRows(await api.adminListings(token)); setErr(''); }
+    catch (e) {
       if (e.status === 401) { sessionStorage.removeItem('qcz_token'); setToken(''); }
       setErr(e.message);
     }
   }, [token]);
 
   useEffect(() => { if (token) load(); }, [token, load]);
-  useEffect(() => { setStatusFilter(''); setQ(''); }, [tab]);
 
   async function login(e) {
     e.preventDefault();
@@ -34,23 +28,27 @@ export default function Admin({ meta }) {
     } catch (e) { setErr(e.message); }
   }
 
-  const isReq = tab === 'requests';
-  const rows = isReq ? requests : providers;
-  const setRows = isReq ? setRequests : setProviders;
-  const statuses = isReq ? meta.statuses : meta.providerStatuses;
-
   async function setStatus(row, status) {
-    const upd = await (isReq ? api.patchRequest : api.patchProvider)(token, row._id, { status });
+    const upd = await api.patchListing(token, row._id, { status });
     setRows(rows.map((r) => (r._id === row._id ? { ...r, ...upd } : r)));
   }
+
+  async function remove(row) {
+    if (!window.confirm(`Permanently delete the listing for ${row.fullName}? This cannot be undone.`)) return;
+    await api.deleteListing(token, row._id);
+    setRows(rows.filter((r) => r._id !== row._id));
+  }
+
+  const catName = (id) => meta.categories.find((c) => c.id === id)?.name || id;
 
   const filtered = useMemo(() => {
     const t = q.trim().toLowerCase();
     return rows.filter((r) =>
       (!statusFilter || r.status === statusFilter) &&
-      (!t || [r.fullName, r.phone, r.area, r.service, r.description, ...(r.services || [])].join(' ').toLowerCase().includes(t))
+      (!catFilter || r.category === catFilter) &&
+      (!t || [r.fullName, r.businessName, r.phone, r.area, r.details, ...(r.services || [])].join(' ').toLowerCase().includes(t))
     );
-  }, [rows, q, statusFilter]);
+  }, [rows, q, statusFilter, catFilter]);
 
   if (!token)
     return (
@@ -62,12 +60,12 @@ export default function Admin({ meta }) {
       </form>
     );
 
-  const count = (list, s) => list.filter((r) => r.status === s).length;
+  const count = (s) => rows.filter((r) => r.status === s).length;
   const stats = [
-    ['New requests', count(requests, 'new'), 'warn'],
-    ['Matched', count(requests, 'matched'), 'ok'],
-    ['Providers pending', count(providers, 'pending'), 'warn'],
-    ['Providers verified', count(providers, 'verified'), 'ok'],
+    ['Awaiting review', count('pending'), 'warn'],
+    ['Live in directory', count('verified'), 'ok'],
+    ['Rejected', count('rejected'), ''],
+    ['Total listings', rows.length, ''],
   ];
 
   return (
@@ -85,43 +83,44 @@ export default function Admin({ meta }) {
 
       <div className="card">
         <div className="toolbar">
-          <div className="seg">
-            <button className={isReq ? 'on' : ''} onClick={() => setTab('requests')}>Client requests ({requests.length})</button>
-            <button className={!isReq ? 'on' : ''} onClick={() => setTab('providers')}>Providers ({providers.length})</button>
-          </div>
-          <input className="search" placeholder="Search name, phone, area, job…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="search" placeholder="Search name, phone, area, services…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <select value={catFilter} onChange={(e) => setCatFilter(e.target.value)}>
+            <option value="">All categories</option>
+            {meta.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
           <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
             <option value="">All statuses</option>
-            {statuses.map((s) => <option key={s}>{s}</option>)}
+            {meta.statuses.map((s) => <option key={s}>{s}</option>)}
           </select>
         </div>
         {err && <p className="error">{err}</p>}
         <div className="table-wrap">
           <table>
             <thead>
-              <tr>
-                <th>Received</th><th>Name</th><th>Phone</th><th>Area</th>
-                <th>{isReq ? 'Job' : 'Services'}</th><th>Status</th>
-              </tr>
+              <tr><th>Added</th><th>Listing</th><th>Phone</th><th>Area</th><th>Services</th><th>Status</th><th></th></tr>
             </thead>
             <tbody>
               {filtered.map((r) => (
                 <tr key={r._id}>
-                  <td className="nowrap">{new Date(r.createdAt).toLocaleDateString()}<small>{new Date(r.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small></td>
-                  <td><strong>{r.fullName}</strong>{r.businessName && <small>{r.businessName}</small>}{r.nrc && <small>NRC {r.nrc}</small>}</td>
-                  <td><a href={waLink(r.phone)} target="_blank" rel="noreferrer">{r.phone}</a></td>
-                  <td>{r.area}{r.landmark && <small>{r.landmark}</small>}</td>
+                  <td className="nowrap">{new Date(r.createdAt).toLocaleDateString()}</td>
                   <td>
-                    {isReq ? <>{r.service}<small>{r.description}</small><small>{r.when}{r.budget ? ` · ${r.budget}` : ''}</small>{r.requestedProvider && <small className="req-artisan">Requested artisan: <a href={waLink(r.requestedProvider.phone)} target="_blank" rel="noreferrer">{r.requestedProvider.businessName || r.requestedProvider.fullName}</a></small>}</> : r.services.join(', ')}
+                    <strong>{r.businessName || r.fullName}</strong>
+                    {r.businessName && <small>{r.fullName}</small>}
+                    <small>{catName(r.category)}</small>
+                    {r.nrc && <small>NRC {r.nrc}</small>}
                   </td>
+                  <td><a href={waLink(r.whatsapp || r.phone)} target="_blank" rel="noreferrer">{r.phone}</a></td>
+                  <td>{r.area}</td>
+                  <td>{r.services.join(', ')}{r.details && <small>{r.details}</small>}</td>
                   <td>
                     <select className={`status s-${r.status}`} value={r.status} onChange={(e) => setStatus(r, e.target.value)}>
-                      {statuses.map((s) => <option key={s}>{s}</option>)}
+                      {meta.statuses.map((s) => <option key={s}>{s}</option>)}
                     </select>
                   </td>
+                  <td><button className="link-danger" onClick={() => remove(r)}>Delete</button></td>
                 </tr>
               ))}
-              {!filtered.length && <tr><td colSpan="6" className="center muted">Nothing here yet.</td></tr>}
+              {!filtered.length && <tr><td colSpan="7" className="center muted">Nothing here yet.</td></tr>}
             </tbody>
           </table>
         </div>
