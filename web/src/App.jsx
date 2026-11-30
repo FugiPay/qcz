@@ -1,14 +1,34 @@
 import React, { useEffect, useState } from 'react';
-import { api } from './api.js';
+import { api, money } from './api.js';
 import Browse from './pages/Browse.jsx';
-import Join from './pages/Join.jsx';
+import ClientForm from './pages/ClientForm.jsx';
+import ProviderForm from './pages/ProviderForm.jsx';
 import Admin from './pages/Admin.jsx';
 
-const STEPS = [
-  ['Browse the directory', 'Pick a category and find people near you who offer what you need.'],
-  ['Call or WhatsApp', 'Contact them directly using the number on their listing.'],
-  ['Agree and go', 'Agree the price and details between yourselves. It is that simple.'],
+const CLIENT_STEPS = [
+  ['Tell us what you need', 'Choose a category and service, say where you are, and describe the job.'],
+  ['We confirm by phone', 'We call to confirm the details and find an active provider near you.'],
+  ['Get connected', 'We connect you and share the details. You agree the price and pay the provider directly.'],
 ];
+const PROVIDER_STEPS = [
+  ['Join and get verified', 'Sign up once with your details. We verify you before sending any lead.'],
+  ['Receive confirmed leads', 'We call to confirm you are active, then send you the client details.'],
+  ['Do the job, get paid', 'Clients pay you directly. QCZ takes no cut of your job price.'],
+];
+
+function Steps({ title, steps, action, onClick }) {
+  return (
+    <div className="panel">
+      <h3>{title}</h3>
+      <ol className="steps">
+        {steps.map(([t, d], i) => (
+          <li key={t}><span className="num">{i + 1}</span><div><strong>{t}</strong><p>{d}</p></div></li>
+        ))}
+      </ol>
+      <button className="btn" onClick={onClick}>{action}</button>
+    </div>
+  );
+}
 
 function Home({ meta, go }) {
   return (
@@ -16,18 +36,18 @@ function Home({ meta, go }) {
       <section className="hero">
         <div className="container hero-inner">
           <span className="pill">Your local directory</span>
-          <h1>Find people you can call.</h1>
+          <h1>Find people you can trust, connected in 30 minutes.</h1>
           <p className="lead">
-            Artisans, maids and garden boys, errand runners, rides to Lusaka, and people who handle houses and apartments. Just people offering their services, and a phone number to reach them.
+            Artisans, maids and garden boys, errand runners, rides to Lusaka, and people who handle houses and apartments. Verified providers, matched to what you need.
           </p>
           <div className="cta">
             <button className="btn btn-accent btn-lg" onClick={() => go('browse')}>Browse the directory</button>
-            <button className="btn btn-ghost btn-lg" onClick={() => go('join')}>List yourself</button>
+            <button className="btn btn-ghost btn-lg" onClick={() => go('request')}>Request a provider</button>
           </div>
           <ul className="trust">
-            <li>✔ Call or WhatsApp directly</li>
-            <li>✔ Listings reviewed by QCZ</li>
-            <li>✔ Real people, real numbers</li>
+            <li>✔ Verified providers</li>
+            <li>✔ {money(meta.billing.connectionFee)} once-off connection fee, only if we connect you</li>
+            <li>✔ Pay the provider directly</li>
           </ul>
         </div>
       </section>
@@ -49,19 +69,8 @@ function Home({ meta, go }) {
       <section className="section alt">
         <div className="container">
           <div className="grid two">
-            <div className="panel">
-              <h3>How it works</h3>
-              <ol className="steps">
-                {STEPS.map(([t, d], i) => (
-                  <li key={t}><span className="num">{i + 1}</span><div><strong>{t}</strong><p>{d}</p></div></li>
-                ))}
-              </ol>
-            </div>
-            <div className="panel">
-              <h3>Offer a service?</h3>
-              <p className="muted">Get found by people looking for exactly what you do. Add your name, what you offer, where you are and your phone number. We review every listing before it goes live.</p>
-              <button className="btn" onClick={() => go('join')}>List yourself</button>
-            </div>
+            <Steps title="For clients" steps={CLIENT_STEPS} action="Request a provider" onClick={() => go('request')} />
+            <Steps title="For providers" steps={PROVIDER_STEPS} action="Join Quick Connect Zambia" onClick={() => go('provider')} />
           </div>
         </div>
       </section>
@@ -93,7 +102,8 @@ export default function App() {
           <a href="#home" className="brand"><span className="logo">Q</span><span className="brand-text">Quick Connect <b>Zambia</b></span></a>
           <nav>
             {link('browse', 'Browse')}
-            {link('join', 'List yourself')}
+            {link('request', 'Request')}
+            {link('provider', 'Join as provider')}
           </nav>
         </div>
       </header>
@@ -102,7 +112,12 @@ export default function App() {
         {err && <div className="container"><p className="alert">{err}</p></div>}
         {meta && page === 'home' && <Home meta={meta} go={go} />}
         {meta && page === 'browse' && <div className="container"><Browse key={hash} meta={meta} initialCategory={query.get('category') || ''} go={go} /></div>}
-        {meta && page === 'join' && <div className="container narrow"><Join meta={meta} /></div>}
+        {meta && page === 'request' && (
+          <div className="container narrow">
+            <ClientForm key={hash} meta={meta} prefill={{ service: query.get('service') || '', provider: query.get('provider') || '', providerName: query.get('name') || '' }} />
+          </div>
+        )}
+        {meta && page === 'provider' && <div className="container narrow"><ProviderForm meta={meta} /></div>}
         {meta && page === 'admin' && <div className="container"><Admin meta={meta} /></div>}
         {!meta && !err && <p className="center muted">Loading…</p>}
       </main>
@@ -111,11 +126,12 @@ export default function App() {
         <div className="container footer-inner">
           <div>
             <strong>Quick Connect Zambia</strong>
-            <p>A directory of people offering services. QCZ lists people but does not employ, supervise or guarantee them. Agree prices and terms directly, and take sensible precautions.</p>
+            <p>QCZ is a connector, not an employer. We list and connect people but do not employ, supervise or guarantee them. Agree prices and terms directly, and take sensible precautions.</p>
           </div>
           <div>
             <strong>Contact</strong>
             <p>Call / WhatsApp <a href="tel:0976392848">0976 392 848</a></p>
+            <p>Sun–Thu 08:00–17:00 · Fri 08:00–14:00 · Sat off</p>
           </div>
         </div>
       </footer>

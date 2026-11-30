@@ -6,20 +6,30 @@ async function req(path, opts = {}) {
     headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.error || 'Request failed'), { errors: data.errors, status: res.status });
+  if (!res.ok) throw Object.assign(new Error(data.error || 'Request failed'), { errors: data.errors, status: res.status, code: data.code });
   return data;
 }
 
 const authH = (t) => ({ Authorization: `Bearer ${t}` });
+const post = (path, t, body = {}) => req(path, { method: 'POST', body: JSON.stringify(body), headers: authH(t) });
 
 export const api = {
   meta: () => req('/meta'),
-  listings: (params = {}) => req('/listings?' + new URLSearchParams(Object.entries(params).filter(([, v]) => v))),
-  createListing: (b) => req('/listings', { method: 'POST', body: JSON.stringify(b) }),
+  providers: (params = {}) => req('/providers?' + new URLSearchParams(Object.entries(params).filter(([, v]) => v))),
+  createRequest: (b) => req('/requests', { method: 'POST', body: JSON.stringify(b) }),
+  createProvider: (b) => req('/providers', { method: 'POST', body: JSON.stringify(b) }),
   login: (password) => req('/admin/login', { method: 'POST', body: JSON.stringify({ password }) }),
-  adminListings: (t) => req('/admin/listings', { headers: authH(t) }),
-  patchListing: (t, id, b) => req(`/admin/listings/${id}`, { method: 'PATCH', body: JSON.stringify(b), headers: authH(t) }),
-  deleteListing: (t, id) => req(`/admin/listings/${id}`, { method: 'DELETE', headers: authH(t) }),
+  adminRequests: (t) => req('/admin/requests', { headers: authH(t) }),
+  adminProviders: (t) => req('/admin/providers', { headers: authH(t) }),
+  summary: (t) => req('/admin/summary', { headers: authH(t) }),
+  patchRequest: (t, id, b) => req(`/admin/requests/${id}`, { method: 'PATCH', body: JSON.stringify(b), headers: authH(t) }),
+  patchProvider: (t, id, b) => req(`/admin/providers/${id}`, { method: 'PATCH', body: JSON.stringify(b), headers: authH(t) }),
+  match: (t, id, providerId, override) => post(`/admin/requests/${id}/match`, t, { providerId, override }),
+  unmatch: (t, id) => post(`/admin/requests/${id}/unmatch`, t),
+  feePaid: (t, id) => post(`/admin/requests/${id}/fee-paid`, t),
+  subscribe: (t, id, b) => post(`/admin/providers/${id}/subscription`, t, b),
+  providerPayments: (t, id) => req(`/admin/providers/${id}/payments`, { headers: authH(t) }),
 };
 
 export const waLink = (phone) => `https://wa.me/${String(phone).replace(/^0/, '260').replace('+', '')}`;
+export const money = (n) => `K${Number(n || 0).toLocaleString()}`;

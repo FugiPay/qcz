@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { api, waLink } from '../api.js';
+import { api } from '../api.js';
 
 const initials = (n) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 
@@ -9,15 +9,14 @@ export default function Browse({ meta, initialCategory, go }) {
   const [q, setQ] = useState('');
   const [list, setList] = useState(null);
   const [err, setErr] = useState('');
-
   const cat = meta.categories.find((c) => c.id === category);
   const catName = (id) => meta.categories.find((c) => c.id === id)?.name;
+  const reqLink = (a, svc) => `request?service=${encodeURIComponent(svc)}&provider=${a.id}&name=${encodeURIComponent(a.businessName || a.fullName)}`;
 
   useEffect(() => { setService(''); }, [category]);
-
   useEffect(() => {
     const t = setTimeout(() => {
-      api.listings({ category, service, q }).then((l) => { setList(l); setErr(''); }).catch(() => setErr('Could not load the directory. Please try again.'));
+      api.providers({ category, service, q }).then((l) => { setList(l); setErr(''); }).catch(() => setErr('Could not load the directory. Please try again.'));
     }, 250);
     return () => clearTimeout(t);
   }, [category, service, q]);
@@ -26,7 +25,7 @@ export default function Browse({ meta, initialCategory, go }) {
     <>
       <div className="page-head">
         <h1>{cat ? cat.name : 'Browse the directory'}</h1>
-        <p>{cat ? cat.blurb : 'People offering services, with a phone number to reach them.'}</p>
+        <p>{cat ? cat.blurb : 'Verified people offering services.'} Contact details are shared when QCZ connects you, so you deal with confirmed, active providers.</p>
       </div>
 
       <div className="catbar">
@@ -51,7 +50,7 @@ export default function Browse({ meta, initialCategory, go }) {
       {list && !list.length && (
         <div className="empty">
           <p>Nobody is listed here yet.</p>
-          <button className="btn" onClick={() => go('join')}>Be the first to list yourself</button>
+          <button className="btn" onClick={() => go('request')}>Request a provider anyway</button>
         </div>
       )}
 
@@ -65,19 +64,20 @@ export default function Browse({ meta, initialCategory, go }) {
                 <div>
                   <h3>{name}</h3>
                   {a.businessName && <small>{a.fullName}</small>}
-                  <small>{catName(a.category)}</small>
+                  <span className="verified">✔ Verified · {catName(a.category)}</span>
                 </div>
               </div>
-              <div className="chips">{a.services.map((s) => <span key={s} className="chip">{s}</span>)}</div>
+              <div className="chips">
+                {a.services.map((s) => (
+                  <button key={s} className="chip chip-btn" title={`Request ${name} for ${s}`} onClick={() => go(reqLink(a, s))}>{s}</button>
+                ))}
+              </div>
               {a.details && <p className="details">{a.details}</p>}
               <div className="meta-line">
                 <span>📍 {a.area}</span>
                 {a.experienceYears ? <span>🛠 {a.experienceYears} yrs experience</span> : null}
               </div>
-              <div className="contact">
-                <a className="btn btn-call" href={`tel:${a.phone}`}>📞 Call {a.phone}</a>
-                <a className="btn btn-wa" href={waLink(a.whatsapp || a.phone)} target="_blank" rel="noreferrer">WhatsApp</a>
-              </div>
+              <button className="btn" onClick={() => go(reqLink(a, a.services[0]))}>Request {name}</button>
             </article>
           );
         })}
