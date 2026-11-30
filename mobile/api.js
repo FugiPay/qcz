@@ -1,5 +1,5 @@
 // Set to your deployed API (https) or your computer's LAN IP while testing, e.g. http://192.168.1.10:5000/api
-export const API_URL = 'https://qcz-api.onrender.com/api';
+export const API_URL = 'http://192.168.1.10:5000/api';
 
 async function req(path, opts = {}) {
   const res = await fetch(API_URL + path, { ...opts, headers: { 'Content-Type': 'application/json' } });
@@ -10,6 +10,7 @@ async function req(path, opts = {}) {
 
 export const api = {
   meta: () => req('/meta'),
+  artisans: (params = {}) => req('/providers?' + new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString()),
   createRequest: (b) => req('/requests', { method: 'POST', body: JSON.stringify(b) }),
   createProvider: (b) => req('/providers', { method: 'POST', body: JSON.stringify(b) }),
 };

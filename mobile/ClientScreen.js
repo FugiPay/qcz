@@ -5,8 +5,8 @@ import { Field, Input, Select, Button } from './ui';
 
 const empty = { fullName: '', phone: '', area: '', areaOther: '', landmark: '', service: '', description: '', when: '', budget: '' };
 
-export default function ClientScreen({ meta }) {
-  const [f, setF] = useState(empty);
+export default function ClientScreen({ meta, prefillService = '' }) {
+  const [f, setF] = useState({ ...empty, service: meta.services.includes(prefillService) ? prefillService : '' });
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState('');

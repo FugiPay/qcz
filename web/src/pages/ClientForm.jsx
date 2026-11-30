@@ -4,8 +4,8 @@ import { Field, Section, Success } from '../components.jsx';
 
 const empty = { fullName: '', phone: '', area: '', areaOther: '', landmark: '', service: '', description: '', when: '', budget: '' };
 
-export default function ClientForm({ meta }) {
-  const [f, setF] = useState(empty);
+export default function ClientForm({ meta, prefill = {} }) {
+  const [f, setF] = useState({ ...empty, service: meta.services.includes(prefill.service) ? prefill.service : '' });
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState('');

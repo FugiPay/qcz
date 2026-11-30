@@ -14,6 +14,7 @@ const authH = (t) => ({ Authorization: `Bearer ${t}` });
 
 export const api = {
   meta: () => req('/meta'),
+  artisans: (params = {}) => req('/providers?' + new URLSearchParams(Object.entries(params).filter(([, v]) => v))),
   createRequest: (b) => req('/requests', { method: 'POST', body: JSON.stringify(b) }),
   createProvider: (b) => req('/providers', { method: 'POST', body: JSON.stringify(b) }),
   login: (password) => req('/admin/login', { method: 'POST', body: JSON.stringify({ password }) }),

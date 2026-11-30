@@ -4,12 +4,15 @@ import { StatusBar } from 'expo-status-bar';
 import { api } from './api';
 import { colors, Button } from './ui';
 import ClientScreen from './ClientScreen';
+import ArtisansScreen from './ArtisansScreen';
 import ProviderScreen from './ProviderScreen';
 
 export default function App() {
   const [tab, setTab] = useState('home');
   const [meta, setMeta] = useState(null);
   const [err, setErr] = useState('');
+  const [prefill, setPrefill] = useState('');
+  const requestService = (svc) => { setPrefill(svc || ''); setTab('client'); };
 
   const load = () => { setErr(''); api.meta().then(setMeta).catch(() => setErr('Cannot reach the server. Check your connection.')); };
   useEffect(load, []);
@@ -29,7 +32,8 @@ export default function App() {
         </Text>
         <View style={{ backgroundColor: '#fff', flexDirection: 'row' }}>
           <Tab id="home" label="Home" />
-          <Tab id="client" label="Find artisan" />
+          <Tab id="artisans" label="Browse" />
+          <Tab id="client" label="Request" />
           <Tab id="provider" label="Join" />
         </View>
       </View>
@@ -42,13 +46,16 @@ export default function App() {
           <View>
             <Text style={{ fontSize: 24, fontWeight: '800', marginBottom: 8 }}>Verified service providers in Mazabuka</Text>
             <Text style={{ marginBottom: 16 }}>No fee for clients. Agree the price and pay the provider directly. We connect you within 30 minutes during working hours.</Text>
-            <Button title="I need an artisan" onPress={() => setTab('client')} />
+            <Button title="Browse artisans" onPress={() => setTab('artisans')} />
+            <Button title="Request a provider" secondary onPress={() => requestService('')} />
             <Button title="I am an artisan" secondary onPress={() => setTab('provider')} />
             <Button title="Call / WhatsApp 0976392848" secondary onPress={() => Linking.openURL('tel:0976392848')} />
             <Text style={{ color: '#5b6b73', marginTop: 8 }}>Sun–Thu 08:00–17:00 · Fri 08:00–14:00 · Sat off</Text>
           </View>
+        ) : tab === 'artisans' ? (
+          <ArtisansScreen meta={meta} onRequest={requestService} />
         ) : tab === 'client' ? (
-          <ClientScreen meta={meta} />
+          <ClientScreen key={prefill} meta={meta} prefillService={prefill} />
         ) : (
           <ProviderScreen meta={meta} />
         )}

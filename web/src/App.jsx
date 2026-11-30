@@ -3,6 +3,7 @@ import { api } from './api.js';
 import ClientForm from './pages/ClientForm.jsx';
 import ProviderForm from './pages/ProviderForm.jsx';
 import Admin from './pages/Admin.jsx';
+import Artisans from './pages/Artisans.jsx';
 
 const ICONS = {
   'Plumbing & Pipefitting': '🚰',
@@ -37,7 +38,8 @@ function Home({ meta, go }) {
             Plumbers, electricians, carpenters, welders and more. Verified providers matched to your job, with no fee for clients.
           </p>
           <div className="cta">
-            <button className="btn btn-accent btn-lg" onClick={() => go('client')}>Find an artisan</button>
+            <button className="btn btn-accent btn-lg" onClick={() => go('artisans')}>Browse artisans</button>
+            <button className="btn btn-ghost btn-lg" onClick={() => go('client')}>Request a provider</button>
             <button className="btn btn-ghost btn-lg" onClick={() => go('provider')}>Join as an artisan</button>
           </div>
           <ul className="trust">
@@ -92,13 +94,16 @@ function Steps({ title, steps, action, onClick }) {
 }
 
 export default function App() {
-  const [page, setPage] = useState(location.hash.replace('#', '') || 'home');
+  const [hash, setHash] = useState(location.hash.replace('#', '') || 'home');
+  const [path, queryStr = ''] = hash.split('?');
+  const page = path;
+  const query = new URLSearchParams(queryStr);
   const [meta, setMeta] = useState(null);
   const [err, setErr] = useState('');
 
   useEffect(() => {
     api.meta().then(setMeta).catch(() => setErr('Cannot reach the server. Please try again shortly.'));
-    const onHash = () => { setPage(location.hash.replace('#', '') || 'home'); window.scrollTo(0, 0); };
+    const onHash = () => { setHash(location.hash.replace('#', '') || 'home'); window.scrollTo(0, 0); };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
@@ -112,7 +117,8 @@ export default function App() {
         <div className="container nav-inner">
           <a href="#home" className="brand"><span className="logo">Q</span>Quick Connect <b>Zambia</b></a>
           <nav>
-            {link('client', 'Find an artisan')}
+            {link('artisans', 'Browse artisans')}
+            {link('client', 'Request a provider')}
             {link('provider', 'Join as artisan')}
           </nav>
         </div>
@@ -121,7 +127,8 @@ export default function App() {
       <main>
         {err && <div className="container"><p className="alert">{err}</p></div>}
         {meta && page === 'home' && <Home meta={meta} go={go} />}
-        {meta && page === 'client' && <div className="container narrow"><ClientForm meta={meta} /></div>}
+        {meta && page === 'artisans' && <div className="container"><Artisans meta={meta} go={go} /></div>}
+        {meta && page === 'client' && <div className="container narrow"><ClientForm key={hash} meta={meta} prefill={{ service: query.get('service') || '' }} /></div>}
         {meta && page === 'provider' && <div className="container narrow"><ProviderForm meta={meta} /></div>}
         {meta && page === 'admin' && <div className="container"><Admin meta={meta} /></div>}
         {!meta && !err && <p className="center muted">Loading…</p>}

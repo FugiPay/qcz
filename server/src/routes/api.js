@@ -26,6 +26,24 @@ router.get('/meta', (_req, res) =>
   res.json({ services: SERVICES, areas: AREAS, when: WHEN, budgets: BUDGETS, statuses: STATUSES, providerStatuses: PROVIDER_STATUSES })
 );
 
+// Public directory: verified providers only, no contact details or NRC
+const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+router.get('/providers', async (req, res) => {
+  const filter = { status: 'verified' };
+  if (SERVICES.includes(req.query.service)) filter.services = req.query.service;
+  const q = String(req.query.q || '').trim().slice(0, 60);
+  if (q) {
+    const re = new RegExp(esc(q), 'i');
+    filter.$or = [{ fullName: re }, { businessName: re }, { area: re }];
+  }
+  const list = await Provider.find(filter)
+    .select('fullName businessName services area experienceYears')
+    .sort('-experienceYears')
+    .limit(200)
+    .lean();
+  res.json(list.map(({ _id, ...p }) => ({ id: _id, ...p })));
+});
+
 // Client asks for an artisan
 router.post('/requests', submitLimiter, async (req, res) => {
   const b = req.body || {};

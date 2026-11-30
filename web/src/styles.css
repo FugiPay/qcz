@@ -115,3 +115,20 @@ tr:hover td { background: #fafcfd; }
   .hero { padding: 48px 0; } .checks { grid-template-columns: 1fr; } .card { padding: 20px; }
   .nav nav a { padding: 8px 10px; font-size: .88rem; } .brand { font-size: .95rem; }
 }
+
+/* Artisan directory */
+.page-head { padding: 36px 0 8px; }
+.page-head p { color: var(--muted); max-width: 640px; }
+.filters { display: flex; gap: 10px; flex-wrap: wrap; margin: 16px 0 22px; }
+.filters .search { flex: 1; min-width: 220px; } .filters select { width: auto; min-width: 220px; }
+.artisans { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); padding-bottom: 24px; }
+.artisan { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 12px; box-shadow: var(--shadow); }
+.artisan-top { display: flex; gap: 14px; align-items: center; }
+.avatar { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--brand); color: #fff; font-weight: 700; }
+.artisan h3 { margin: 0; font-size: 1.05rem; }
+.verified { display: inline-block; font-size: .75rem; font-weight: 600; color: var(--ok); background: #e3f6ec; padding: 2px 8px; border-radius: 99px; margin-top: 2px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font-size: .8rem; background: var(--brand-l); color: var(--brand); padding: 4px 10px; border-radius: 99px; font-weight: 500; }
+.meta-line { color: var(--muted); font-size: .9rem; display: flex; gap: 14px; flex-wrap: wrap; }
+.artisan .btn { margin-top: auto; text-align: center; }
+.empty { text-align: center; padding: 48px 16px; background: #fff; border: 1px dashed var(--line); border-radius: 16px; color: var(--muted); }
