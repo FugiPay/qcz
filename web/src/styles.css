@@ -180,3 +180,19 @@ td .btn-sm { display: block; margin-top: 6px; }
 .ledger { list-style: none; padding: 0; margin: 0; }
 .ledger li { display: flex; gap: 12px; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: .9rem; }
 .ledger li span:first-child { color: var(--muted); min-width: 92px; }
+
+/* Tiers and payments */
+.tier { display: inline-block; font-size: .72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; margin-left: 6px; vertical-align: middle; }
+.tier-standard { background: #e3f1f7; color: #0b5a78; } .tier-premium { background: #fff1c9; color: #8a5a00; }
+.grid.tiers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 16px; margin: 20px 0 28px; }
+.tier-card { position: relative; text-align: left; background: #fff; border: 2px solid var(--line); border-radius: 16px; padding: 22px; font: inherit; cursor: pointer; }
+.tier-card.on { border-color: var(--brand, #0b7a9e); box-shadow: 0 6px 20px rgba(11, 122, 158, .15); }
+.tier-card h3 { margin: 0 0 4px; } .tier-card .price { font-size: 1.8rem; font-weight: 800; } .tier-card .price small { font-size: .9rem; font-weight: 500; color: var(--muted); }
+.tier-card ul { padding-left: 18px; margin: 12px 0 0; color: #35505c; font-size: .92rem; } .tier-card li { margin: 4px 0; }
+.tier-card .pop { position: absolute; top: -11px; right: 14px; background: #f5a623; color: #fff; font-size: .72rem; font-weight: 700; padding: 3px 10px; border-radius: 999px; }
+.narrow-card { max-width: 520px; margin: 0 auto 40px; }
+.total { background: #f3f8fa; padding: 10px 14px; border-radius: 10px; margin: 0; }
+.pay-result { text-align: center; padding: 36px 24px; margin: 40px 0; } .pay-result.ok { border-top: 5px solid var(--ok); } .pay-result.bad { border-top: 5px solid var(--bad); }
+.pay-online { display: grid; gap: 8px; background: #f3f8fa; border-radius: 12px; padding: 12px; }
+.paylink { display: grid; gap: 8px; } .paylink input { font-size: .78rem; }
+a.btn-sm { display: inline-block; text-decoration: none; }

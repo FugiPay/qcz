@@ -65,6 +65,7 @@ export default function Browse({ meta, initialCategory, go }) {
                   <h3>{name}</h3>
                   {a.businessName && <small>{a.fullName}</small>}
                   <span className="verified">✔ Verified · {catName(a.category)}</span>
+                  {a.tier && a.tier !== 'basic' && <span className={`tier tier-${a.tier}`}>{a.tier === 'premium' ? '★ Premium' : 'Standard'}</span>}
                 </div>
               </div>
               <div className="chips">

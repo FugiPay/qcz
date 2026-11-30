@@ -1,16 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { api, waLink, money } from '../api.js';
+import { api, waLink, money, tierOf } from '../api.js';
 
 const fmtDate = (d) => new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 const isActive = (p) => p.paidUntil && new Date(p.paidUntil) > new Date();
+const tierName = (meta, id) => tierOf(meta, id)?.name || id || '';
 const provName = (p) => p.businessName || p.fullName;
 
 function SubscriptionModal({ provider, meta, token, onClose, onSaved }) {
-  const [plan, setPlan] = useState(provider.plan || meta.plans[0]);
+  const [plan, setPlan] = useState(provider.plan || meta.tiers[0].id);
   const [months, setMonths] = useState(1);
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [ledger, setLedger] = useState([]);
+  const [link, setLink] = useState(null);
+  const [copied, setCopied] = useState(false);
+  const due = (tierOf(meta, plan)?.monthly || 0) * Number(months || 0);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -26,6 +30,13 @@ function SubscriptionModal({ provider, meta, token, onClose, onSaved }) {
     } catch (e2) { setErr(e2.message); } finally { setBusy(false); }
   }
 
+  async function makeLink() {
+    setBusy(true); setErr(''); setLink(null); setCopied(false);
+    try { setLink(await api.providerPayLink(token, provider._id, { tier: plan, months: Number(months) })); }
+    catch (e2) { setErr(e2.message); } finally { setBusy(false); }
+  }
+  const linkMsg = link && `Hello ${provider.fullName.split(' ')[0]}, here is your Quick Connect Zambia ${tierName(meta, plan)} subscription link (${money(link.amount)}). You can pay by mobile money or card: ${link.link}`;
+
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
@@ -34,11 +45,27 @@ function SubscriptionModal({ provider, meta, token, onClose, onSaved }) {
           <button className="btn btn-light" onClick={onClose}>Close</button>
         </div>
         <p className="muted">
-          {isActive(provider) ? `Active until ${fmtDate(provider.paidUntil)} (${provider.plan})` : provider.paidUntil ? `Expired on ${fmtDate(provider.paidUntil)}` : 'No subscription yet'}
+          {isActive(provider) ? `Active until ${fmtDate(provider.paidUntil)} (${tierName(meta, provider.plan)})` : provider.paidUntil ? `Expired on ${fmtDate(provider.paidUntil)}` : 'No subscription yet'}
         </p>
         <form onSubmit={save} className="modal-form">
-          <label>Plan<select value={plan} onChange={(e) => setPlan(e.target.value)}>{meta.plans.map((p) => <option key={p}>{p}</option>)}</select></label>
-          <label>Months paid<input type="number" min="1" max="24" value={months} onChange={(e) => setMonths(e.target.value)} /></label>
+          <label>Tier<select value={plan} onChange={(e) => setPlan(e.target.value)}>{meta.tiers.map((t) => <option key={t.id} value={t.id}>{t.name} ({money(t.monthly)}/month)</option>)}</select></label>
+          <label>Months<select value={months} onChange={(e) => setMonths(e.target.value)}>{meta.months.map((m) => <option key={m} value={m}>{m} month{m > 1 ? 's' : ''}</option>)}</select></label>
+          <p className="muted" style={{ margin: 0 }}>Price: <strong>{money(due)}</strong></p>
+          <div className="pay-online">
+            <strong>Collect online (Flutterwave)</strong>
+            <button type="button" className="btn btn-sm" disabled={busy} onClick={makeLink}>Create payment link</button>
+            {link && (
+              <div className="paylink">
+                <input readOnly value={link.link} onFocus={(e) => e.target.select()} />
+                <div className="row-actions">
+                  <button type="button" className="btn btn-sm" onClick={() => { navigator.clipboard?.writeText(link.link); setCopied(true); }}>{copied ? 'Copied' : 'Copy link'}</button>
+                  <a className="btn btn-sm btn-wa" href={`${waLink(provider.phone)}?text=${encodeURIComponent(linkMsg)}`} target="_blank" rel="noreferrer">Send on WhatsApp</a>
+                </div>
+                <small>The subscription extends automatically once they pay.</small>
+              </div>
+            )}
+          </div>
+          <strong>Or record a payment you received another way</strong>
           <label>Amount received (K)<input type="number" min="0" step="1" required value={amount} onChange={(e) => setAmount(e.target.value)} /></label>
           <label>Note (optional, e.g. MoMo reference)<input value={note} onChange={(e) => setNote(e.target.value)} /></label>
           {err && <p className="error">{err}</p>}
@@ -50,7 +77,7 @@ function SubscriptionModal({ provider, meta, token, onClose, onSaved }) {
           {ledger.map((p) => (
             <li key={p._id}>
               <span>{fmtDate(p.createdAt)}</span>
-              <span>{p.kind === 'subscription' ? `${p.plan}, ${p.months} month${p.months > 1 ? 's' : ''}` : 'Connection fee'}</span>
+              <span>{p.kind === 'subscription' ? `${tierName(meta, p.plan)}, ${p.months} month${p.months > 1 ? 's' : ''}` : 'Connection fee'}</span>
               <strong>{money(p.amount)}</strong>
             </li>
           ))}
@@ -118,6 +145,11 @@ export default function Admin({ meta }) {
     if (!window.confirm('Unmatch this request? The connection fee will no longer be due.')) return;
     await api.unmatch(token, row._id); await load();
   });
+  const doFeeLink = guard(async (row) => {
+    const { link, amount } = await api.requestPayLink(token, row._id);
+    const msg = `Hello ${row.fullName.split(' ')[0]}, we have connected you with ${provName(row.matchedProvider || {})} for ${row.service}. Please pay the Quick Connect Zambia connection fee of ${money(amount)} here (mobile money or card): ${link}`;
+    window.open(`${waLink(row.phone)}?text=${encodeURIComponent(msg)}`, '_blank');
+  });
   const doFeePaid = guard(async (row) => { await api.feePaid(token, row._id); await load(); });
 
   const catName = (id) => meta.categories.find((c) => c.id === id)?.name || '';
@@ -151,7 +183,9 @@ export default function Admin({ meta }) {
     ['Active subscriptions', summary?.activeSubscriptions ?? 0, 'ok'],
   ];
   const statuses = tab === 'requests' ? meta.statuses : meta.providerStatuses;
-  const eligible = (r) => providers.filter((p) => p.status === 'verified' && p.services.includes(r.service));
+  const tierRank = (p) => (isActive(p) ? (tierOf(meta, p.plan)?.rank || 0) : 0);
+  // Highest active tier first, so Premium providers get first pick of new leads
+  const eligible = (r) => providers.filter((p) => p.status === 'verified' && p.services.includes(r.service)).sort((a, b) => tierRank(b) - tierRank(a));
 
   return (
     <div className="admin">
@@ -209,7 +243,8 @@ export default function Admin({ meta }) {
                           {r.feeStatus === 'paid' ? <small className="ok-text">✔ {money(r.connectionFee)} fee paid</small> : (
                             <div className="row-actions">
                               <small className="warn-text">{money(r.connectionFee)} fee due</small>
-                              <button className="btn btn-sm" onClick={() => doFeePaid(r)}>Mark paid</button>
+                              <button className="btn btn-sm" onClick={() => doFeeLink(r)}>Payment link</button>
+                              <button className="btn btn-sm btn-light" onClick={() => doFeePaid(r)}>Mark paid</button>
                               <button className="link-danger" onClick={() => doUnmatch(r)}>Unmatch</button>
                             </div>
                           )}
@@ -218,7 +253,7 @@ export default function Admin({ meta }) {
                         <div className="match-box">
                           <select value={matching.providerId} onChange={(e) => setMatching({ id: r._id, providerId: e.target.value })}>
                             <option value="">Choose provider…</option>
-                            {eligible(r).map((p) => <option key={p._id} value={p._id}>{provName(p)} {isActive(p) ? '' : '(no active subscription)'}</option>)}
+                            {eligible(r).map((p) => <option key={p._id} value={p._id}>{provName(p)} {isActive(p) ? `· ${tierName(meta, p.plan)}` : '(no active subscription)'}</option>)}
                           </select>
                           {!eligible(r).length && <small>No verified provider offers this service yet.</small>}
                           <div className="row-actions">
@@ -252,7 +287,7 @@ export default function Admin({ meta }) {
                     <td>{p.area}</td>
                     <td>{p.services.join(', ')}{p.details && <small>{p.details}</small>}</td>
                     <td>
-                      {isActive(p) ? <span className="ok-text">● {p.plan} until {fmtDate(p.paidUntil)}</span> : p.paidUntil ? <span className="warn-text">Expired {fmtDate(p.paidUntil)}</span> : <span className="muted">None</span>}
+                      {isActive(p) ? <span className="ok-text">● {tierName(meta, p.plan)} until {fmtDate(p.paidUntil)}</span> : p.paidUntil ? <span className="warn-text">Expired {fmtDate(p.paidUntil)}</span> : <span className="muted">None</span>}
                       <button className="btn btn-sm" onClick={() => setSubFor(p)}>Subscription</button>
                     </td>
                     <td>
