@@ -3,10 +3,11 @@ import { Text, View } from 'react-native';
 import { api } from './api';
 import { Field, Input, Select, Button } from './ui';
 
-const empty = { fullName: '', phone: '', area: '', areaOther: '', landmark: '', service: '', description: '', when: '', budget: '' };
+const empty = { fullName: '', phone: '', area: '', landmark: '', service: '', description: '', when: '', budget: '' };
 
-export default function ClientScreen({ meta, prefillService = '' }) {
+export default function ClientScreen({ meta, prefillService = '', prefillProvider = null }) {
   const [f, setF] = useState({ ...empty, service: meta.services.includes(prefillService) ? prefillService : '' });
+  const [artisan, setArtisan] = useState(prefillProvider);
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState('');
@@ -15,9 +16,8 @@ export default function ClientScreen({ meta, prefillService = '' }) {
   async function submit() {
     setBusy(true); setErrors({});
     try {
-      const area = f.area === '__other' ? f.areaOther : f.area;
-      const res = await api.createRequest({ ...f, area });
-      setDone(res.message); setF(empty);
+      const res = await api.createRequest({ ...f, providerId: artisan?.id });
+      setDone(res.message); setF(empty); setArtisan(null);
     } catch (e) {
       setErrors(e.errors || { form: e.message || 'Network error' });
     } finally { setBusy(false); }
@@ -36,16 +36,23 @@ export default function ClientScreen({ meta, prefillService = '' }) {
     <View>
       <Text style={{ color: '#5b6b73', marginBottom: 12 }}>QCZ does not charge you. Your name and phone are only shared with your matched provider.</Text>
       {errors.form ? <Text style={{ color: '#b42318' }}>{errors.form}</Text> : null}
+      {artisan ? (
+        <View style={{ backgroundColor: '#e6f1f5', borderRadius: 12, padding: 12, marginBottom: 14, flexDirection: 'row', alignItems: 'center' }}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: '#5b6b73', fontSize: 12 }}>You are requesting</Text>
+            <Text style={{ fontWeight: '700', color: '#073a4c' }}>{artisan.name}</Text>
+          </View>
+          <Text onPress={() => setArtisan(null)} style={{ color: '#0a4f66', fontWeight: '700' }}>Remove</Text>
+        </View>
+      ) : null}
+      {errors.providerId ? <Text style={{ color: '#b42318', marginBottom: 8 }}>{errors.providerId}</Text> : null}
       <Field label="Full name *" error={errors.fullName}><Input value={f.fullName} onChangeText={set('fullName')} placeholder="Mary Phiri" /></Field>
       <Field label="Phone (WhatsApp / Call) *" hint="We will call this number to confirm" error={errors.phone}>
         <Input keyboardType="phone-pad" value={f.phone} onChangeText={set('phone')} placeholder="0976 000 000" />
       </Field>
-      <Field label="Area in Mazabuka *" error={errors.area}>
-        <Select value={f.area} onChange={set('area')} options={[...meta.areas, '__other']} />
-        {f.area === '__other' ? <Input style={{ marginTop: 8 }} value={f.areaOther} onChangeText={set('areaOther')} placeholder="Type your area" /> : null}
-      </Field>
+      <Field label="Area / town *" error={errors.area}><Input value={f.area} onChangeText={set('area')} placeholder="e.g. Kabulonga, Lusaka" /></Field>
       <Field label="Exact location / landmark (optional)"><Input value={f.landmark} onChangeText={set('landmark')} placeholder="Near Shoprite, House 12" /></Field>
-      <Field label="Service needed *" error={errors.service}><Select value={f.service} onChange={set('service')} options={meta.services} /></Field>
+      <Field label="Service needed *" error={errors.service}><Select value={f.service} onChange={set('service')} options={artisan ? [f.service] : meta.services} /></Field>
       <Field label="Describe the job *" error={errors.description}>
         <Input multiline numberOfLines={3} value={f.description} onChangeText={set('description')} placeholder="Kitchen tap is leaking" />
       </Field>

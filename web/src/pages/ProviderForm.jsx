@@ -36,7 +36,7 @@ export default function ProviderForm({ meta }) {
       <Field label="NRC number *" hint="For verification only. Not shared with clients." error={errors.nrc}><input value={f.nrc} onChange={set('nrc')} /></Field>
       <Field label="Primary WhatsApp number *" hint="We call this number for leads. Keep it on." error={errors.phone}><input inputMode="tel" value={f.phone} onChange={set('phone')} /></Field>
       <Field label="Alternative phone (optional)" error={errors.altPhone}><input inputMode="tel" value={f.altPhone} onChange={set('altPhone')} /></Field>
-      <Field label="Where are you based in Mazabuka? *" error={errors.area}><input value={f.area} onChange={set('area')} placeholder="Kaonga, Town Centre" /></Field>
+      <Field label="Where are you based? *" error={errors.area}><input value={f.area} onChange={set('area')} placeholder="e.g. Kabulonga, Lusaka" /></Field>
       </Section>
       <Section title="Your work">
       <Field label="Services you offer *" error={errors.services}>

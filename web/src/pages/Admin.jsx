@@ -112,7 +112,7 @@ export default function Admin({ meta }) {
                   <td><a href={waLink(r.phone)} target="_blank" rel="noreferrer">{r.phone}</a></td>
                   <td>{r.area}{r.landmark && <small>{r.landmark}</small>}</td>
                   <td>
-                    {isReq ? <>{r.service}<small>{r.description}</small><small>{r.when}{r.budget ? ` · ${r.budget}` : ''}</small></> : r.services.join(', ')}
+                    {isReq ? <>{r.service}<small>{r.description}</small><small>{r.when}{r.budget ? ` · ${r.budget}` : ''}</small>{r.requestedProvider && <small className="req-artisan">Requested artisan: <a href={waLink(r.requestedProvider.phone)} target="_blank" rel="noreferrer">{r.requestedProvider.businessName || r.requestedProvider.fullName}</a></small>}</> : r.services.join(', ')}
                   </td>
                   <td>
                     <select className={`status s-${r.status}`} value={r.status} onChange={(e) => setStatus(r, e.target.value)}>

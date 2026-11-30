@@ -21,7 +21,7 @@ export default function ArtisansScreen({ meta, onRequest }) {
   return (
     <View>
       <Text style={{ fontSize: 22, fontWeight: '800', marginBottom: 4 }}>Browse artisans</Text>
-      <Text style={{ color: '#5b6b73', marginBottom: 12 }}>Verified providers in Mazabuka. Contact details are shared after we confirm and match your request.</Text>
+      <Text style={{ color: '#5b6b73', marginBottom: 12 }}>Verified providers. Contact details are shared after we confirm and match your request.</Text>
       <Input value={q} onChangeText={setQ} placeholder="Search by name or area" style={{ marginBottom: 10 }} />
       <View style={{ marginBottom: 12 }}><Select value={service} onChange={setService} options={meta.services} placeholder="All services" /></View>
       {err ? <Text style={{ color: '#b42318' }}>{err}</Text> : null}
@@ -45,9 +45,13 @@ export default function ArtisansScreen({ meta, onRequest }) {
                 <Text style={{ color: '#157f4b', fontSize: 12, fontWeight: '600' }}>✔ Verified</Text>
               </View>
             </View>
-            <Text style={{ color: colors.brand, marginBottom: 6 }}>{a.services.join(' · ')}</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 6 }}>
+              {a.services.map((sv) => (
+                <Text key={sv} onPress={() => onRequest(sv, { id: a.id, name })} style={{ backgroundColor: '#e6f1f5', color: colors.brand, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 99, marginRight: 6, marginBottom: 6, fontSize: 12, overflow: 'hidden' }}>{sv}</Text>
+              ))}
+            </View>
             <Text style={{ color: '#5b6b73', marginBottom: 10 }}>📍 {a.area}{a.experienceYears ? `  ·  ${a.experienceYears} yrs experience` : ''}</Text>
-            <Button title="Request this service" onPress={() => onRequest(a.services[0])} />
+            <Button title={`Request ${name}`} onPress={() => onRequest(a.services[0], { id: a.id, name })} />
           </View>
         );
       })}

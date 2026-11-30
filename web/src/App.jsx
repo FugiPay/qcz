@@ -32,7 +32,7 @@ function Home({ meta, go }) {
     <>
       <section className="hero">
         <div className="container hero-inner">
-          <span className="pill">Serving Mazabuka</span>
+          <span className="pill">Serving Zambia</span>
           <h1>Trusted artisans, connected in 30 minutes.</h1>
           <p className="lead">
             Plumbers, electricians, carpenters, welders and more. Verified providers matched to your job, with no fee for clients.
@@ -128,7 +128,7 @@ export default function App() {
         {err && <div className="container"><p className="alert">{err}</p></div>}
         {meta && page === 'home' && <Home meta={meta} go={go} />}
         {meta && page === 'artisans' && <div className="container"><Artisans meta={meta} go={go} /></div>}
-        {meta && page === 'client' && <div className="container narrow"><ClientForm key={hash} meta={meta} prefill={{ service: query.get('service') || '' }} /></div>}
+        {meta && page === 'client' && <div className="container narrow"><ClientForm key={hash} meta={meta} prefill={{ service: query.get('service') || '', provider: query.get('provider') || '', providerName: query.get('name') || '' }} /></div>}
         {meta && page === 'provider' && <div className="container narrow"><ProviderForm meta={meta} /></div>}
         {meta && page === 'admin' && <div className="container"><Admin meta={meta} /></div>}
         {!meta && !err && <p className="center muted">Loading…</p>}

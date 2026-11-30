@@ -11,8 +11,8 @@ export default function App() {
   const [tab, setTab] = useState('home');
   const [meta, setMeta] = useState(null);
   const [err, setErr] = useState('');
-  const [prefill, setPrefill] = useState('');
-  const requestService = (svc) => { setPrefill(svc || ''); setTab('client'); };
+  const [prefill, setPrefill] = useState({ service: '', provider: null });
+  const requestService = (service = '', provider = null) => { setPrefill({ service, provider }); setTab('client'); };
 
   const load = () => { setErr(''); api.meta().then(setMeta).catch(() => setErr('Cannot reach the server. Check your connection.')); };
   useEffect(load, []);
@@ -44,7 +44,7 @@ export default function App() {
           <ActivityIndicator color={colors.brand} />
         ) : tab === 'home' ? (
           <View>
-            <Text style={{ fontSize: 24, fontWeight: '800', marginBottom: 8 }}>Verified service providers in Mazabuka</Text>
+            <Text style={{ fontSize: 24, fontWeight: '800', marginBottom: 8 }}>Verified service providers across Zambia</Text>
             <Text style={{ marginBottom: 16 }}>No fee for clients. Agree the price and pay the provider directly. We connect you within 30 minutes during working hours.</Text>
             <Button title="Browse artisans" onPress={() => setTab('artisans')} />
             <Button title="Request a provider" secondary onPress={() => requestService('')} />
@@ -55,7 +55,7 @@ export default function App() {
         ) : tab === 'artisans' ? (
           <ArtisansScreen meta={meta} onRequest={requestService} />
         ) : tab === 'client' ? (
-          <ClientScreen key={prefill} meta={meta} prefillService={prefill} />
+          <ClientScreen key={`${prefill.service}-${prefill.provider?.id || ''}`} meta={meta} prefillService={prefill.service} prefillProvider={prefill.provider} />
         ) : (
           <ProviderScreen meta={meta} />
         )}

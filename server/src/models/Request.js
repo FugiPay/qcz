@@ -12,6 +12,7 @@ const schema = new mongoose.Schema(
     when: { type: String, required: true, trim: true },
     budget: { type: String, trim: true },
     status: { type: String, enum: STATUSES, default: 'new' },
+    requestedProvider: { type: mongoose.Schema.Types.ObjectId, ref: 'Provider' }, // artisan the client picked from the directory
     matchedProvider: { type: mongoose.Schema.Types.ObjectId, ref: 'Provider' },
     notes: { type: String, maxlength: 1000 },
   },

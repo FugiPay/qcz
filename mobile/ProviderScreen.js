@@ -41,7 +41,7 @@ export default function ProviderScreen({ meta }) {
       <Field label="NRC number *" hint="For verification only. Not shared with clients." error={errors.nrc}><Input value={f.nrc} onChangeText={set('nrc')} /></Field>
       <Field label="Primary WhatsApp number *" error={errors.phone}><Input keyboardType="phone-pad" value={f.phone} onChangeText={set('phone')} /></Field>
       <Field label="Alternative phone (optional)" error={errors.altPhone}><Input keyboardType="phone-pad" value={f.altPhone} onChangeText={set('altPhone')} /></Field>
-      <Field label="Where are you based in Mazabuka? *" error={errors.area}><Input value={f.area} onChangeText={set('area')} placeholder="Kaonga, Town Centre" /></Field>
+      <Field label="Where are you based? *" error={errors.area}><Input value={f.area} onChangeText={set('area')} placeholder="e.g. Kabulonga, Lusaka" /></Field>
       <Field label="Services you offer *" error={errors.services}>
         {meta.services.map((sv) => <Check key={sv} label={sv} checked={f.services.includes(sv)} onPress={() => toggle(sv)} />)}
       </Field>

@@ -4,6 +4,7 @@ import { api } from '../api.js';
 const initials = (n) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 
 export default function Artisans({ meta, go }) {
+  const reqLink = (a, svc) => `client?service=${encodeURIComponent(svc)}&provider=${a.id}&name=${encodeURIComponent(a.businessName || a.fullName)}`;
   const [service, setService] = useState('');
   const [q, setQ] = useState('');
   const [list, setList] = useState(null);
@@ -19,7 +20,7 @@ export default function Artisans({ meta, go }) {
   return (
     <>
       <div className="page-head">
-        <h1>Browse artisans in Mazabuka</h1>
+        <h1>Browse artisans</h1>
         <p>These providers are verified by QCZ. To protect them and you, contact details are shared only after we confirm your request and match you.</p>
       </div>
 
@@ -52,12 +53,16 @@ export default function Artisans({ meta, go }) {
                   <span className="verified">✔ Verified</span>
                 </div>
               </div>
-              <div className="chips">{a.services.map((s) => <span key={s} className="chip">{s}</span>)}</div>
+              <div className="chips">
+                {a.services.map((s) => (
+                  <button key={s} className="chip chip-btn" title={`Request ${name} for ${s}`} onClick={() => go(reqLink(a, s))}>{s}</button>
+                ))}
+              </div>
               <div className="meta-line">
                 <span>📍 {a.area}</span>
                 {a.experienceYears ? <span>🛠 {a.experienceYears} yrs experience</span> : null}
               </div>
-              <button className="btn" onClick={() => go(`client?service=${encodeURIComponent(a.services[0])}`)}>Request this service</button>
+              <button className="btn" onClick={() => go(reqLink(a, a.services[0]))}>Request {name}</button>
             </article>
           );
         })}

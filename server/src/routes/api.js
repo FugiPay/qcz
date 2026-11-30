@@ -3,7 +3,8 @@ import jwt from 'jsonwebtoken';
 import rateLimit from 'express-rate-limit';
 import Request from '../models/Request.js';
 import Provider from '../models/Provider.js';
-import { SERVICES, AREAS, WHEN, BUDGETS, STATUSES, PROVIDER_STATUSES } from '../meta.js';
+import mongoose from 'mongoose';
+import { SERVICES, WHEN, BUDGETS, STATUSES, PROVIDER_STATUSES } from '../meta.js';
 
 const router = Router();
 const submitLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 20 });
@@ -23,7 +24,7 @@ function auth(req, res, next) {
 }
 
 router.get('/meta', (_req, res) =>
-  res.json({ services: SERVICES, areas: AREAS, when: WHEN, budgets: BUDGETS, statuses: STATUSES, providerStatuses: PROVIDER_STATUSES })
+  res.json({ services: SERVICES, when: WHEN, budgets: BUDGETS, statuses: STATUSES, providerStatuses: PROVIDER_STATUSES })
 );
 
 // Public directory: verified providers only, no contact details or NRC
@@ -55,8 +56,16 @@ router.post('/requests', submitLimiter, async (req, res) => {
   if (!b.description?.trim()) errors.description = 'Describe the job in a few words';
   if (!WHEN.includes(b.when)) errors.when = 'Tell us when you need it';
   if (b.budget && !BUDGETS.includes(b.budget)) errors.budget = 'Invalid budget';
+  let requestedProvider;
+  if (b.providerId) {
+    const prov = mongoose.isValidObjectId(b.providerId) && (await Provider.findOne({ _id: b.providerId, status: 'verified' }).select('services'));
+    if (!prov) errors.providerId = 'That artisan is no longer available. Please choose another or continue without one.';
+    else if (!prov.services.includes(b.service)) errors.service = 'This artisan does not offer that service';
+    else requestedProvider = prov._id;
+  }
   if (Object.keys(errors).length) return res.status(400).json({ errors });
   const doc = await Request.create({
+    requestedProvider,
     fullName: b.fullName, phone: clean(b.phone), area: b.area, landmark: b.landmark,
     service: b.service, description: b.description, when: b.when, budget: b.budget || undefined,
   });
@@ -92,7 +101,9 @@ router.post('/admin/login', loginLimiter, (req, res) => {
   res.json({ token: jwt.sign({ role: 'admin' }, process.env.JWT_SECRET, { expiresIn: '12h' }) });
 });
 
-router.get('/admin/requests', auth, async (_req, res) => res.json(await Request.find().sort('-createdAt').limit(500)));
+router.get('/admin/requests', auth, async (_req, res) =>
+  res.json(await Request.find().populate('requestedProvider', 'fullName businessName phone').sort('-createdAt').limit(500))
+);
 router.get('/admin/providers', auth, async (_req, res) => res.json(await Provider.find().select('+nrc').sort('-createdAt').limit(500)));
 
 router.patch('/admin/requests/:id', auth, async (req, res) => {
