@@ -1,0 +1,30 @@
+:root { --brand: #0b6b8a; --accent: #f59e0b; --bg: #f4f8fa; --text: #17252b; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); }
+.nav { display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; background: #fff; border-bottom: 3px solid var(--brand); flex-wrap: wrap; gap: 8px; }
+.nav a { color: var(--brand); text-decoration: none; font-weight: 600; margin-left: 16px; }
+.brand { font-size: 1.2rem; margin-left: 0 !important; }
+.brand span { color: var(--accent); }
+main { max-width: 640px; margin: 24px auto; padding: 0 16px; }
+.hero { text-align: center; padding: 32px 0; }
+.hero h1 { font-size: 1.8rem; }
+.cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin: 20px 0; }
+.card { background: #fff; padding: 20px; border-radius: 12px; box-shadow: 0 1px 6px rgba(0,0,0,.08); display: flex; flex-direction: column; gap: 14px; }
+.card.wide { max-width: none; }
+main:has(.wide) { max-width: 1100px; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.label { font-weight: 600; }
+.hint, .small { color: #5b6b73; font-size: .85rem; }
+.error { color: #b42318; font-size: .85rem; }
+input, select, textarea { padding: 10px; border: 1px solid #c3cfd5; border-radius: 8px; font: inherit; width: 100%; }
+input[type=checkbox] { width: auto; }
+button { background: var(--brand); color: #fff; border: 0; padding: 12px 18px; border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; }
+button.secondary { background: #e3edf1; color: var(--brand); }
+button:disabled { opacity: .6; }
+.checks { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.check { display: flex; gap: 8px; align-items: flex-start; font-size: .95rem; }
+.tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+th, td { text-align: left; padding: 8px; border-bottom: 1px solid #e5edf0; vertical-align: top; }
+@media (max-width: 480px) { .checks { grid-template-columns: 1fr; } }

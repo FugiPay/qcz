@@ -1,0 +1,10 @@
+{
+  "expo": {
+    "name": "Quick Connect Zambia",
+    "slug": "quick-connect-zambia",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "android": { "package": "zm.quickconnect.app" },
+    "ios": { "bundleIdentifier": "zm.quickconnect.app" }
+  }
+}

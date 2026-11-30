@@ -1,0 +1,21 @@
+import mongoose from 'mongoose';
+import { STATUSES } from '../meta.js';
+
+const schema = new mongoose.Schema(
+  {
+    fullName: { type: String, required: true, trim: true, maxlength: 100 },
+    phone: { type: String, required: true, trim: true, maxlength: 20 },
+    area: { type: String, required: true, trim: true, maxlength: 100 },
+    landmark: { type: String, trim: true, maxlength: 200 },
+    service: { type: String, required: true, trim: true },
+    description: { type: String, required: true, trim: true, maxlength: 1000 },
+    when: { type: String, required: true, trim: true },
+    budget: { type: String, trim: true },
+    status: { type: String, enum: STATUSES, default: 'new' },
+    matchedProvider: { type: mongoose.Schema.Types.ObjectId, ref: 'Provider' },
+    notes: { type: String, maxlength: 1000 },
+  },
+  { timestamps: true }
+);
+
+export default mongoose.model('Request', schema);
