@@ -207,3 +207,5 @@ a.btn-sm { display: inline-block; text-decoration: none; }
   .nav nav.open { display: flex; }
   .nav nav a { padding: 12px 14px; font-size: 1rem; }
 }
+
+.city-fix { display: block; margin-top: 4px; font-size: .8rem; padding: 2px 4px; width: auto; }

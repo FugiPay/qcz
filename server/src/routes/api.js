@@ -10,7 +10,7 @@ import Transaction from '../models/Transaction.js';
 import { startSubscriptionPayment, startConnectionPayment, settle } from '../services/payments.js';
 import {
   CATEGORIES, CATEGORY_IDS, SERVICES_BY_CATEGORY, ALL_SERVICES, categoryOf,
-  WHEN, BUDGETS, STATUSES, PROVIDER_STATUSES, TIERS, TIER_IDS, tierRank, SUBSCRIPTION_MONTHS, BILLING,
+  WHEN, BUDGETS, STATUSES, PROVIDER_STATUSES, TIERS, TIER_IDS, CITIES, tierRank, SUBSCRIPTION_MONTHS, BILLING,
 } from '../meta.js';
 
 const router = Router();
@@ -35,7 +35,7 @@ function auth(req, res, next) {
 const populateRequest = (q) => q.populate('requestedProvider matchedProvider', 'fullName businessName phone paidUntil plan');
 
 router.get('/meta', (_req, res) =>
-  res.json({ categories: CATEGORIES, when: WHEN, budgets: BUDGETS, statuses: STATUSES, providerStatuses: PROVIDER_STATUSES, tiers: TIERS, months: SUBSCRIPTION_MONTHS, billing: BILLING })
+  res.json({ categories: CATEGORIES, when: WHEN, budgets: BUDGETS, statuses: STATUSES, providerStatuses: PROVIDER_STATUSES, cities: CITIES, tiers: TIERS, months: SUBSCRIPTION_MONTHS, billing: BILLING })
 );
 
 // ---- Public directory: verified providers only. No phone numbers or NRC: clients are connected through QCZ. ----
@@ -43,13 +43,14 @@ router.get('/providers', async (req, res) => {
   const filter = { status: 'verified' };
   if (CATEGORY_IDS.includes(req.query.category)) filter.category = req.query.category;
   if (ALL_SERVICES.includes(req.query.service)) filter.services = req.query.service;
+  if (CITIES.includes(req.query.city)) filter.city = req.query.city;
   const q = String(req.query.q || '').trim().slice(0, 60);
   if (q) {
     const re = new RegExp(esc(q), 'i');
-    filter.$or = [{ fullName: re }, { businessName: re }, { area: re }, { details: re }];
+    filter.$or = [{ fullName: re }, { businessName: re }, { city: re }, { area: re }, { details: re }];
   }
   const list = await Provider.find(filter)
-    .select('fullName businessName category services area details experienceYears plan paidUntil')
+    .select('fullName businessName category services city area details experienceYears plan paidUntil')
     .limit(300)
     .lean();
   const now = new Date();
@@ -65,7 +66,8 @@ router.post('/requests', submitLimiter, async (req, res) => {
   const errors = {};
   if (!b.fullName?.trim()) errors.fullName = 'Enter your full name';
   if (!phoneOk(b.phone)) errors.phone = 'Enter a valid Zambian phone number, e.g. 0976392848';
-  if (!b.area?.trim()) errors.area = 'Enter your area or town';
+  if (!CITIES.includes(b.city)) errors.city = 'Choose your city or town';
+  if (!b.area?.trim()) errors.area = 'Enter your area or neighbourhood';
   if (!ALL_SERVICES.includes(b.service)) errors.service = 'Choose a service';
   if (!b.description?.trim()) errors.description = 'Describe what you need in a few words';
   if (!WHEN.includes(b.when)) errors.when = 'Tell us when you need it';
@@ -80,7 +82,7 @@ router.post('/requests', submitLimiter, async (req, res) => {
   if (Object.keys(errors).length) return res.status(400).json({ errors });
   const doc = await Request.create({
     requestedProvider, category: categoryOf(b.service),
-    fullName: b.fullName, phone: clean(b.phone), area: b.area, landmark: b.landmark,
+    fullName: b.fullName, phone: clean(b.phone), city: b.city, area: b.area, landmark: b.landmark,
     service: b.service, description: b.description, when: b.when, budget: b.budget || undefined,
   });
   res.status(201).json({ id: doc._id, message: 'Request received. We will call you to confirm and connect you within 30 minutes during working hours.' });
@@ -97,12 +99,13 @@ router.post('/providers', submitLimiter, async (req, res) => {
   if (!b.nrc?.trim()) errors.nrc = 'NRC number is required for verification';
   if (!phoneOk(b.phone)) errors.phone = 'Enter a valid WhatsApp number';
   if (b.altPhone && !phoneOk(b.altPhone)) errors.altPhone = 'Invalid phone number';
-  if (!b.area?.trim()) errors.area = 'Tell us where you are based';
+  if (!CITIES.includes(b.city)) errors.city = 'Choose the city or town you are based in';
+  if (!b.area?.trim()) errors.area = 'Tell us your area or neighbourhood';
   if (b.agreedToTerms !== true) errors.agreedToTerms = 'You must accept that QCZ is a connector, not an employer';
   if (Object.keys(errors).length) return res.status(400).json({ errors });
   const doc = await Provider.create({
     fullName: b.fullName, businessName: b.businessName, category: b.category, nrc: b.nrc, phone: clean(b.phone),
-    altPhone: b.altPhone ? clean(b.altPhone) : undefined, area: b.area, services: b.services, details: b.details,
+    altPhone: b.altPhone ? clean(b.altPhone) : undefined, city: b.city, area: b.area, services: b.services, details: b.details,
     experienceYears: b.experienceYears ? Number(b.experienceYears) : undefined, momoNumber: b.momoNumber, agreedToTerms: true,
   });
   res.status(201).json({ id: doc._id, message: 'Thanks for joining. We will contact you to verify your details.' });
@@ -135,6 +138,7 @@ router.patch('/admin/requests/:id', auth, async (req, res) => {
     upd.status = req.body.status;
   }
   if (typeof req.body.notes === 'string') upd.notes = req.body.notes.slice(0, 1000);
+  if (CITIES.includes(req.body.city)) upd.city = req.body.city;
   const doc = validId(req.params.id) && (await populateRequest(Request.findOneAndUpdate({ _id: req.params.id, status: { $ne: 'matched' } }, upd, { new: true })));
   doc ? res.json(doc) : res.status(404).json({ error: 'Not found, or already matched. Unmatch it first to change the status.' });
 });
@@ -149,6 +153,8 @@ router.post('/admin/requests/:id/match', auth, async (req, res) => {
   const p = await Provider.findOne({ _id: providerId, status: 'verified' });
   if (!p) return res.status(400).json({ error: 'Choose a verified provider' });
   if (!p.services.includes(r.service)) return res.status(400).json({ error: 'That provider does not offer this service' });
+  if (r.category !== 'transport' && r.city && p.city && r.city !== p.city && !override)
+    return res.status(409).json({ code: 'CITY_MISMATCH', error: `${p.businessName || p.fullName} is in ${p.city} but the client is in ${r.city}.` });
   if (!subscriptionActive(p) && !override)
     return res.status(409).json({ code: 'SUBSCRIPTION_INACTIVE', error: `${p.businessName || p.fullName} has no active subscription.` });
   r.set({ status: 'matched', matchedProvider: p._id, connectionFee: BILLING.connectionFee, feeStatus: 'due' });
@@ -180,6 +186,7 @@ router.patch('/admin/providers/:id', auth, async (req, res) => {
   const upd = {};
   if (PROVIDER_STATUSES.includes(req.body.status)) upd.status = req.body.status;
   if (typeof req.body.notes === 'string') upd.notes = req.body.notes.slice(0, 1000);
+  if (CITIES.includes(req.body.city)) upd.city = req.body.city;
   const doc = validId(req.params.id) && (await Provider.findByIdAndUpdate(req.params.id, upd, { new: true }).select('+nrc'));
   doc ? res.json(doc) : res.status(404).json({ error: 'Not found' });
 });

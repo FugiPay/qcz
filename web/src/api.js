@@ -36,5 +36,7 @@ export const api = {
 };
 
 export const waLink = (phone) => `https://wa.me/${String(phone).replace(/^0/, '260').replace('+', '')}`;
+export const savedCity = () => { try { return localStorage.getItem('qcz_city') || ''; } catch { return ''; } };
+export const saveCity = (c) => { try { localStorage.setItem('qcz_city', c); } catch { /* ignore */ } };
 export const tierOf = (meta, id) => meta.tiers.find((t) => t.id === id);
 export const money = (n) => `K${Number(n || 0).toLocaleString()}`;

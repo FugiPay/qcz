@@ -3,7 +3,7 @@ import { Text, View, Linking } from 'react-native';
 import { api, WEB_URL } from './api';
 import { Field, Input, Select, Button, Check } from './ui';
 
-const empty = { category: '', services: [], details: '', fullName: '', businessName: '', nrc: '', phone: '', altPhone: '', area: '', experienceYears: '', momoNumber: '', agreedToTerms: false };
+const empty = { category: '', services: [], details: '', fullName: '', businessName: '', nrc: '', phone: '', altPhone: '', city: '', area: '', experienceYears: '', momoNumber: '', agreedToTerms: false };
 
 export default function ProviderScreen({ meta }) {
   const [f, setF] = useState(empty);
@@ -55,7 +55,8 @@ export default function ProviderScreen({ meta }) {
       <Field label="NRC number *" hint="For verification only. Not shared with clients." error={errors.nrc}><Input value={f.nrc} onChangeText={set('nrc')} /></Field>
       <Field label="Primary WhatsApp number *" hint="We call this number for leads. Keep it on." error={errors.phone}><Input keyboardType="phone-pad" value={f.phone} onChangeText={set('phone')} /></Field>
       <Field label="Alternative phone (optional)" error={errors.altPhone}><Input keyboardType="phone-pad" value={f.altPhone} onChangeText={set('altPhone')} /></Field>
-      <Field label="Where are you based? *" error={errors.area}><Input value={f.area} onChangeText={set('area')} placeholder="e.g. Kaonga, Mazabuka" /></Field>
+      <Field label="City / town you are based in *" error={errors.city}><Select value={f.city} onChange={set('city')} options={meta.cities} placeholder="Choose your city…" /></Field>
+      <Field label="Area / neighbourhood *" error={errors.area}><Input value={f.area} onChangeText={set('area')} placeholder="e.g. Kaonga, Kabulonga, Riverside" /></Field>
       <Field label="Years of experience (optional)"><Input keyboardType="number-pad" value={f.experienceYears} onChangeText={set('experienceYears')} /></Field>
       <Field label="MoMo number (optional)" hint="For subscription payments and receipts"><Input keyboardType="phone-pad" value={f.momoNumber} onChangeText={set('momoNumber')} /></Field>
       <Check label="I understand QCZ is a connector, not an employer, and I agree to the subscription terms once I am verified." checked={f.agreedToTerms} onPress={() => set('agreedToTerms')(!f.agreedToTerms)} />

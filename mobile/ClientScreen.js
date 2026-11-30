@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 import { api } from './api';
 import { Field, Input, Select, Button } from './ui';
 
-const empty = { fullName: '', phone: '', area: '', landmark: '', service: '', description: '', when: '', budget: '' };
+const empty = { fullName: '', phone: '', city: '', area: '', landmark: '', service: '', description: '', when: '', budget: '' };
 const catOf = (meta, service) => meta.categories.find((c) => c.services.includes(service))?.id || '';
 
 export default function ClientScreen({ meta, prefillService = '', prefillProvider = null }) {
@@ -68,7 +68,8 @@ export default function ClientScreen({ meta, prefillService = '', prefillProvide
       </Field>
       <Field label="When do you need it? *" error={errors.when}><Select value={f.when} onChange={set('when')} options={meta.when} /></Field>
       <Field label="Budget (optional)" hint="You agree the final price directly with the provider."><Select value={f.budget} onChange={set('budget')} options={meta.budgets} placeholder="Prefer not to say" /></Field>
-      <Field label="Area / town *" error={errors.area}><Input value={f.area} onChangeText={set('area')} placeholder="e.g. Kaonga, Mazabuka" /></Field>
+      <Field label="City / town *" error={errors.city}><Select value={f.city} onChange={set('city')} options={meta.cities} placeholder="Choose your city…" /></Field>
+      <Field label="Area / neighbourhood *" error={errors.area}><Input value={f.area} onChangeText={set('area')} placeholder="e.g. Kaonga, Kabulonga, Riverside" /></Field>
       <Field label="Exact location / landmark (optional)"><Input value={f.landmark} onChangeText={set('landmark')} placeholder="Near the main market, House 12" /></Field>
       <Field label="Full name *" error={errors.fullName}><Input value={f.fullName} onChangeText={set('fullName')} placeholder="Mary Phiri" /></Field>
       <Field label="Phone (WhatsApp / Call) *" hint="We call this number to confirm. Only shared with your matched provider." error={errors.phone}>

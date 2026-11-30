@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { CATEGORY_IDS, PROVIDER_STATUSES, TIER_IDS } from '../meta.js';
+import { CITIES, CATEGORY_IDS, PROVIDER_STATUSES, TIER_IDS } from '../meta.js';
 
 const schema = new mongoose.Schema(
   {
@@ -9,6 +9,7 @@ const schema = new mongoose.Schema(
     nrc: { type: String, required: true, trim: true, maxlength: 20, select: false }, // verification only, never public
     phone: { type: String, required: true, trim: true, maxlength: 20 },
     altPhone: { type: String, trim: true, maxlength: 20 },
+    city: { type: String, enum: CITIES, index: true },
     area: { type: String, required: true, trim: true, maxlength: 100 },
     services: { type: [String], required: true, validate: (v) => v.length > 0 },
     details: { type: String, trim: true, maxlength: 400 }, // rates, availability, route and times

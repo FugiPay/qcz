@@ -44,3 +44,10 @@ Setup:
 4. Make sure mobile money for Zambia is enabled on your Flutterwave account (it may need approval).
 
 How it works: the server creates a payment link; the customer pays; Flutterwave redirects to `/pay-result` on the web app, which asks the server to verify with Flutterwave. The webhook does the same if the customer closes the page. A payment is applied once only (checked by amount, currency and reference). Providers pay from the **Plans** page; admin can create links for a provider or a matched client and send them over WhatsApp.
+
+## Cities
+
+Providers and client requests each have a **city** (plus a free-text area or neighbourhood). The list is `CITIES` in `server/src/meta.js`; add or remove names there and redeploy.
+- Browse has a city filter (remembered on the visitor's device). The request form pre-selects the city of the provider the client clicked.
+- Admin has a city filter, and the Match list only offers providers in the client's city. Transport requests are exempt (Mazabuka to Lusaka trips cross cities). The server warns on a city mismatch and lets you override.
+- Existing data: run `npm run migrate-city` once in `server`. It reads the city from the area text (for example "Kaonga, Mazabuka") and lists anything it cannot work out. Those rows show a "Set city…" dropdown in admin.

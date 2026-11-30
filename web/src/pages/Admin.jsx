@@ -4,6 +4,9 @@ import { api, waLink, money, tierOf } from '../api.js';
 const fmtDate = (d) => new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 const isActive = (p) => p.paidUntil && new Date(p.paidUntil) > new Date();
 const tierName = (meta, id) => tierOf(meta, id)?.name || id || '';
+const CityCell = ({ row, meta, onSet }) => row.city ? <>{row.area}, {row.city}</> : (
+  <>{row.area}<select className="city-fix" value="" onChange={(e) => e.target.value && onSet(row, e.target.value)}><option value="">Set city…</option>{meta.cities.map((c) => <option key={c}>{c}</option>)}</select></>
+);
 const provName = (p) => p.businessName || p.fullName;
 
 function SubscriptionModal({ provider, meta, token, onClose, onSaved }) {
@@ -97,6 +100,7 @@ export default function Admin({ meta }) {
   const [q, setQ] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [catFilter, setCatFilter] = useState('');
+  const [cityFilter, setCityFilter] = useState('');
   const [err, setErr] = useState('');
   const [matching, setMatching] = useState(null); // { id, providerId }
   const [subFor, setSubFor] = useState(null);
@@ -136,7 +140,7 @@ export default function Admin({ meta }) {
     try {
       await api.match(token, row._id, providerId, false);
     } catch (e) {
-      if (e.code !== 'SUBSCRIPTION_INACTIVE' || !window.confirm(`${e.message} Match anyway?`)) throw e;
+      if (!['SUBSCRIPTION_INACTIVE', 'CITY_MISMATCH'].includes(e.code) || !window.confirm(`${e.message} Match anyway?`)) throw e;
       await api.match(token, row._id, providerId, true);
     }
     setMatching(null); await load();
@@ -145,6 +149,8 @@ export default function Admin({ meta }) {
     if (!window.confirm('Unmatch this request? The connection fee will no longer be due.')) return;
     await api.unmatch(token, row._id); await load();
   });
+  const setReqCity = guard(async (row, city) => { await api.patchRequest(token, row._id, { city }); await load(); });
+  const setProvCity = guard(async (row, city) => { await api.patchProvider(token, row._id, { city }); await load(); });
   const doFeeLink = guard(async (row) => {
     const { link, amount } = await api.requestPayLink(token, row._id);
     const msg = `Hello ${row.fullName.split(' ')[0]}, we have connected you with ${provName(row.matchedProvider || {})} for ${row.service}. Please pay the Quick Connect Zambia connection fee of ${money(amount)} here (mobile money or card): ${link}`;
@@ -159,9 +165,10 @@ export default function Admin({ meta }) {
     return rows.filter((r) =>
       (!statusFilter || r.status === statusFilter) &&
       (!catFilter || r.category === catFilter) &&
-      (!t || [r.fullName, r.businessName, r.phone, r.area, r.service, r.description, ...(r.services || [])].join(' ').toLowerCase().includes(t))
+      (!cityFilter || r.city === cityFilter) &&
+      (!t || [r.fullName, r.businessName, r.phone, r.city, r.area, r.service, r.description, ...(r.services || [])].join(' ').toLowerCase().includes(t))
     );
-  }, [rows, q, statusFilter, catFilter]);
+  }, [rows, q, statusFilter, catFilter, cityFilter]);
 
   if (!token)
     return (
@@ -185,7 +192,7 @@ export default function Admin({ meta }) {
   const statuses = tab === 'requests' ? meta.statuses : meta.providerStatuses;
   const tierRank = (p) => (isActive(p) ? (tierOf(meta, p.plan)?.rank || 0) : 0);
   // Highest active tier first, so Premium providers get first pick of new leads
-  const eligible = (r) => providers.filter((p) => p.status === 'verified' && p.services.includes(r.service)).sort((a, b) => tierRank(b) - tierRank(a));
+  const eligible = (r) => providers.filter((p) => p.status === 'verified' && p.services.includes(r.service) && (r.category === 'transport' || !r.city || !p.city || r.city === p.city)).sort((a, b) => tierRank(b) - tierRank(a));
 
   return (
     <div className="admin">
@@ -207,6 +214,10 @@ export default function Admin({ meta }) {
             <button className={tab === 'providers' ? 'on' : ''} onClick={() => setTab('providers')}>Providers ({providers.length})</button>
           </div>
           <input className="search" placeholder="Search name, phone, area, job…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <select value={cityFilter} onChange={(e) => setCityFilter(e.target.value)}>
+            <option value="">All cities</option>
+            {meta.cities.map((c) => <option key={c}>{c}</option>)}
+          </select>
           <select value={catFilter} onChange={(e) => setCatFilter(e.target.value)}>
             <option value="">All categories</option>
             {meta.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -226,7 +237,7 @@ export default function Admin({ meta }) {
                 {filtered.map((r) => (
                   <tr key={r._id}>
                     <td className="nowrap">{new Date(r.createdAt).toLocaleDateString()}<small>{new Date(r.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small></td>
-                    <td><strong>{r.fullName}</strong><a href={waLink(r.phone)} target="_blank" rel="noreferrer">{r.phone}</a><small>{r.area}{r.landmark ? `, ${r.landmark}` : ''}</small></td>
+                    <td><strong>{r.fullName}</strong><a href={waLink(r.phone)} target="_blank" rel="noreferrer">{r.phone}</a><small><CityCell row={r} meta={meta} onSet={setReqCity} />{r.landmark ? `, ${r.landmark}` : ''}</small></td>
                     <td>
                       <small>{catName(r.category)}</small>
                       <strong>{r.service}</strong>
@@ -255,7 +266,7 @@ export default function Admin({ meta }) {
                             <option value="">Choose provider…</option>
                             {eligible(r).map((p) => <option key={p._id} value={p._id}>{provName(p)} {isActive(p) ? `· ${tierName(meta, p.plan)}` : '(no active subscription)'}</option>)}
                           </select>
-                          {!eligible(r).length && <small>No verified provider offers this service yet.</small>}
+                          {!eligible(r).length && <small>No verified provider offers this service{r.city ? ` in ${r.city}` : ''} yet.</small>}
                           <div className="row-actions">
                             <button className="btn btn-sm" disabled={!matching.providerId} onClick={() => doMatch(r, matching.providerId)}>Confirm match</button>
                             <button className="link-danger" onClick={() => setMatching(null)}>Cancel</button>
@@ -284,7 +295,7 @@ export default function Admin({ meta }) {
                     <td className="nowrap">{new Date(p.createdAt).toLocaleDateString()}</td>
                     <td><strong>{provName(p)}</strong>{p.businessName && <small>{p.fullName}</small>}<small>{catName(p.category)}</small>{p.nrc && <small>NRC {p.nrc}</small>}</td>
                     <td><a href={waLink(p.phone)} target="_blank" rel="noreferrer">{p.phone}</a></td>
-                    <td>{p.area}</td>
+                    <td><CityCell row={p} meta={meta} onSet={setProvCity} /></td>
                     <td>{p.services.join(', ')}{p.details && <small>{p.details}</small>}</td>
                     <td>
                       {isActive(p) ? <span className="ok-text">● {tierName(meta, p.plan)} until {fmtDate(p.paidUntil)}</span> : p.paidUntil ? <span className="warn-text">Expired {fmtDate(p.paidUntil)}</span> : <span className="muted">None</span>}

@@ -7,7 +7,10 @@ import mongoose from 'mongoose';
 import Provider from './models/Provider.js';
 import Request from './models/Request.js';
 import Payment from './models/Payment.js';
-import { BILLING, categoryOf } from './meta.js';
+import { BILLING, categoryOf, cityOfText } from './meta.js';
+
+// "Kaonga, Mazabuka" -> { city: 'Mazabuka', area: 'Kaonga' }
+const place = (text) => { const city = cityOfText(text) || 'Other'; return { city, area: text.replace(new RegExp(`,?\\s*${city}\\s*$`, 'i'), '').trim() || text }; };
 
 const TAG = '[seed]';
 const daysAgo = (d, h = 0) => new Date(Date.now() - d * 864e5 - h * 36e5);
@@ -37,6 +40,7 @@ const providers = [
   P('artisans', 'Bwalya Chola', ['Electrical and Wiring'], 'Kaonga, Mazabuka', 'Wiring jobs.', { status: 'rejected' }),
 ].map((p, i) => ({
   ...p,
+  ...place(p.area),
   nrc: `00000${i + 1}/00/1`,
   phone: `09700001${String(i).padStart(2, '0')}`,
   momoNumber: `09700001${String(i).padStart(2, '0')}`,
@@ -80,7 +84,7 @@ async function main() {
   );
 
   const requests = R.map(([fullName, service, area, description, when, budget, status, requested, feeStatus, matched], i) => ({
-    fullName, service, area, description, when, budget, status,
+    fullName, service, ...place(area), description, when, budget, status,
     category: categoryOf(service),
     phone: `09700002${String(i).padStart(2, '0')}`,
     requestedProvider: requested ? byName[requested]?._id : undefined,

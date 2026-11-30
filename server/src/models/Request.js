@@ -1,11 +1,12 @@
 import mongoose from 'mongoose';
-import { CATEGORY_IDS, STATUSES } from '../meta.js';
+import { CITIES, CATEGORY_IDS, STATUSES } from '../meta.js';
 
 const schema = new mongoose.Schema(
   {
     fullName: { type: String, required: true, trim: true, maxlength: 100 },
     phone: { type: String, required: true, trim: true, maxlength: 20 },
     category: { type: String, enum: CATEGORY_IDS },
+    city: { type: String, enum: CITIES, index: true },
     area: { type: String, required: true, trim: true, maxlength: 100 },
     landmark: { type: String, trim: true, maxlength: 200 },
     service: { type: String, required: true, trim: true },

@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
-import { api, money } from '../api.js';
+import { api, savedCity, saveCity, money } from '../api.js';
 import { Field, Section, Success } from '../components.jsx';
 
-const empty = { fullName: '', phone: '', area: '', landmark: '', service: '', description: '', when: '', budget: '' };
+const empty = { fullName: '', phone: '', city: '', area: '', landmark: '', service: '', description: '', when: '', budget: '' };
 const catOf = (meta, service) => meta.categories.find((c) => c.services.includes(service))?.id || '';
 
 export default function ClientForm({ meta, prefill = {} }) {
   const [category, setCategory] = useState(catOf(meta, prefill.service));
-  const [f, setF] = useState({ ...empty, service: prefill.service && catOf(meta, prefill.service) ? prefill.service : '' });
+  const [f, setF] = useState({ ...empty, city: [prefill.city, savedCity()].find((c) => c && meta.cities.includes(c)) || '', service: prefill.service && catOf(meta, prefill.service) ? prefill.service : '' });
   const [artisan, setArtisan] = useState(prefill.provider ? { id: prefill.provider, name: prefill.providerName || 'selected provider' } : null);
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
@@ -73,7 +73,13 @@ export default function ClientForm({ meta, prefill = {} }) {
       </Section>
 
       <Section title="Where?">
-        <Field label="Area / town *" error={errors.area}><input value={f.area} onChange={set('area')} placeholder="e.g. Kaonga, Mazabuka" /></Field>
+        <Field label="City / town *" error={errors.city}>
+          <select value={f.city} onChange={(e) => { set('city')(e); saveCity(e.target.value); }}>
+            <option value="">Choose your city…</option>
+            {meta.cities.map((x) => <option key={x}>{x}</option>)}
+          </select>
+        </Field>
+        <Field label="Area / neighbourhood *" error={errors.area}><input value={f.area} onChange={set('area')} placeholder="e.g. Kaonga, Kabulonga, Riverside" /></Field>
         <Field label="Exact location / landmark (optional)"><input value={f.landmark} onChange={set('landmark')} placeholder="Near the main market, House 12" /></Field>
       </Section>
 

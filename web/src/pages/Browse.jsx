@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { api } from '../api.js';
+import { api, savedCity, saveCity } from '../api.js';
 
 const initials = (n) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 
@@ -7,19 +7,20 @@ export default function Browse({ meta, initialCategory, go }) {
   const [category, setCategory] = useState(meta.categories.some((c) => c.id === initialCategory) ? initialCategory : '');
   const [service, setService] = useState('');
   const [q, setQ] = useState('');
+  const [city, setCity] = useState(savedCity());
   const [list, setList] = useState(null);
   const [err, setErr] = useState('');
   const cat = meta.categories.find((c) => c.id === category);
   const catName = (id) => meta.categories.find((c) => c.id === id)?.name;
-  const reqLink = (a, svc) => `request?service=${encodeURIComponent(svc)}&provider=${a.id}&name=${encodeURIComponent(a.businessName || a.fullName)}`;
+  const reqLink = (a, svc) => `request?service=${encodeURIComponent(svc)}&provider=${a.id}&name=${encodeURIComponent(a.businessName || a.fullName)}&city=${encodeURIComponent(a.city || '')}`;
 
   useEffect(() => { setService(''); }, [category]);
   useEffect(() => {
     const t = setTimeout(() => {
-      api.providers({ category, service, q }).then((l) => { setList(l); setErr(''); }).catch(() => setErr('Could not load the directory. Please try again.'));
+      api.providers({ category, service, q, city }).then((l) => { setList(l); setErr(''); }).catch(() => setErr('Could not load the directory. Please try again.'));
     }, 250);
     return () => clearTimeout(t);
-  }, [category, service, q]);
+  }, [category, service, q, city]);
 
   return (
     <>
@@ -36,6 +37,10 @@ export default function Browse({ meta, initialCategory, go }) {
       </div>
 
       <div className="filters">
+        <select aria-label="City" value={city} onChange={(e) => { setCity(e.target.value); saveCity(e.target.value); }}>
+          <option value="">All cities</option>
+          {meta.cities.map((c) => <option key={c}>{c}</option>)}
+        </select>
         <input className="search" placeholder="Search by name, area or details…" value={q} onChange={(e) => setQ(e.target.value)} />
         {cat && (
           <select value={service} onChange={(e) => setService(e.target.value)}>
@@ -75,7 +80,7 @@ export default function Browse({ meta, initialCategory, go }) {
               </div>
               {a.details && <p className="details">{a.details}</p>}
               <div className="meta-line">
-                <span>📍 {a.area}</span>
+                <span>📍 {[a.area, a.city].filter(Boolean).join(', ')}</span>
                 {a.experienceYears ? <span>🛠 {a.experienceYears} yrs experience</span> : null}
               </div>
               <button className="btn" onClick={() => go(reqLink(a, a.services[0]))}>Request {name}</button>

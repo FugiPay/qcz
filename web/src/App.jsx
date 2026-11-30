@@ -86,11 +86,12 @@ export default function App() {
   const query = new URLSearchParams(queryStr);
   const [meta, setMeta] = useState(null);
   const [err, setErr] = useState('');
+  const [open, setOpen] = useState(false);
   const payResult = location.pathname.startsWith('/pay-result');
 
   useEffect(() => {
     api.meta().then(setMeta).catch(() => setErr('Cannot reach the server. Please try again shortly.'));
-    const onHash = () => { setHash(location.hash.replace('#', '') || 'home'); window.scrollTo(0, 0); };
+    const onHash = () => { setOpen(false); setHash(location.hash.replace('#', '') || 'home'); window.scrollTo(0, 0); };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
@@ -103,7 +104,8 @@ export default function App() {
       <header className="nav">
         <div className="container nav-inner">
           <a href="#home" className="brand"><span className="logo">Q</span><span className="brand-text">Quick Connect <b>Zambia</b></span></a>
-          <nav>
+          <button className="burger" aria-label="Menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}><span /><span /><span /></button>
+          <nav className={open ? 'open' : ''}>
             {link('browse', 'Browse')}
             {link('request', 'Request')}
             {link('provider', 'Join as provider')}
@@ -119,7 +121,7 @@ export default function App() {
         {meta && !payResult && page === 'browse' && <div className="container"><Browse key={hash} meta={meta} initialCategory={query.get('category') || ''} go={go} /></div>}
         {meta && !payResult && page === 'request' && (
           <div className="container narrow">
-            <ClientForm key={hash} meta={meta} prefill={{ service: query.get('service') || '', provider: query.get('provider') || '', providerName: query.get('name') || '' }} />
+            <ClientForm key={hash} meta={meta} prefill={{ service: query.get('service') || '', provider: query.get('provider') || '', providerName: query.get('name') || '', city: query.get('city') || '' }} />
           </div>
         )}
         {meta && !payResult && page === 'provider' && <div className="container narrow"><ProviderForm meta={meta} /></div>}

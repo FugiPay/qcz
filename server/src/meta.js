@@ -51,3 +51,8 @@ export const TIERS = [
 export const TIER_IDS = TIERS.map((t) => t.id);
 export const tierRank = (id) => TIERS.find((t) => t.id === id)?.rank || 0;
 export const SUBSCRIPTION_MONTHS = [1, 3, 6, 12];
+
+// Cities the platform serves. Add or remove names here and redeploy. Area/neighbourhood stays free text.
+export const CITIES = ['Lusaka', 'Mazabuka', 'Kitwe', 'Ndola', 'Livingstone', 'Kabwe', 'Choma', 'Monze', 'Chipata', 'Solwezi', 'Kasama', 'Mongu', 'Chingola', 'Mufulira', 'Other'];
+// Best-effort guess of a city from free text such as "Kaonga, Mazabuka" (used by seed and the migration script)
+export const cityOfText = (t = '') => CITIES.find((c) => c !== 'Other' && new RegExp(`\\b${c}\\b`, 'i').test(t));

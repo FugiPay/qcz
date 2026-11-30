@@ -9,6 +9,7 @@ export default function BrowseScreen({ meta, initialCategory = '', onRequest }) 
   const [category, setCategory] = useState(initialCategory);
   const [service, setService] = useState('');
   const [q, setQ] = useState('');
+  const [city, setCity] = useState('');
   const [list, setList] = useState(null);
   const [err, setErr] = useState('');
   const cat = meta.categories.find((c) => c.id === category);
@@ -16,10 +17,10 @@ export default function BrowseScreen({ meta, initialCategory = '', onRequest }) 
   useEffect(() => { setService(''); }, [category]);
   useEffect(() => {
     const t = setTimeout(() => {
-      api.providers({ category, service, q }).then((l) => { setList(l); setErr(''); }).catch(() => setErr('Could not load the directory.'));
+      api.providers({ category, service, q, city }).then((l) => { setList(l); setErr(''); }).catch(() => setErr('Could not load the directory.'));
     }, 300);
     return () => clearTimeout(t);
-  }, [category, service, q]);
+  }, [category, service, q, city]);
 
   const Chip = ({ id, label }) => (
     <TouchableOpacity onPress={() => setCategory(id)} style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 99, marginRight: 8, borderWidth: 1, borderColor: category === id ? colors.brand : '#dde5ea', backgroundColor: category === id ? colors.brand : '#fff' }}>
@@ -35,6 +36,7 @@ export default function BrowseScreen({ meta, initialCategory = '', onRequest }) 
         <Chip id="" label="All" />
         {meta.categories.map((c) => <Chip key={c.id} id={c.id} label={`${c.icon} ${c.name}`} />)}
       </ScrollView>
+      <View style={{ marginBottom: 10 }}><Select value={city} onChange={setCity} options={meta.cities} placeholder="All cities" /></View>
       <Input value={q} onChangeText={setQ} placeholder="Search by name, area or details" style={{ marginBottom: 10 }} />
       {cat ? <View style={{ marginBottom: 12 }}><Select value={service} onChange={setService} options={cat.services} placeholder={`All in ${cat.name}`} /></View> : null}
 
@@ -67,7 +69,7 @@ export default function BrowseScreen({ meta, initialCategory = '', onRequest }) 
               ))}
             </View>
             {a.details ? <Text style={{ marginBottom: 6 }}>{a.details}</Text> : null}
-            <Text style={{ color: '#5b6b73', marginBottom: 10 }}>📍 {a.area}{a.experienceYears ? `  ·  ${a.experienceYears} yrs experience` : ''}</Text>
+            <Text style={{ color: '#5b6b73', marginBottom: 10 }}>📍 {[a.area, a.city].filter(Boolean).join(', ')}{a.experienceYears ? `  ·  ${a.experienceYears} yrs experience` : ''}</Text>
             <Button title={`Request ${name}`} onPress={() => onRequest(a.services[0], provider)} />
           </View>
         );

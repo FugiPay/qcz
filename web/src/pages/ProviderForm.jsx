@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { api } from '../api.js';
 import { Field, Section, Success } from '../components.jsx';
 
-const empty = { category: '', services: [], details: '', fullName: '', businessName: '', nrc: '', phone: '', altPhone: '', area: '', experienceYears: '', momoNumber: '', agreedToTerms: false };
+const empty = { category: '', services: [], details: '', fullName: '', businessName: '', nrc: '', phone: '', altPhone: '', city: '', area: '', experienceYears: '', momoNumber: '', agreedToTerms: false };
 
 export default function ProviderForm({ meta }) {
   const [f, setF] = useState(empty);
@@ -69,7 +69,13 @@ export default function ProviderForm({ meta }) {
         <Field label="NRC number *" hint="For verification only. Not shared with clients." error={errors.nrc}><input value={f.nrc} onChange={set('nrc')} /></Field>
         <Field label="Primary WhatsApp number *" hint="We will call this number for leads. Keep it on." error={errors.phone}><input inputMode="tel" value={f.phone} onChange={set('phone')} /></Field>
         <Field label="Alternative phone (optional)" error={errors.altPhone}><input inputMode="tel" value={f.altPhone} onChange={set('altPhone')} /></Field>
-        <Field label="Where are you based? *" error={errors.area}><input value={f.area} onChange={set('area')} placeholder="e.g. Kaonga, Mazabuka" /></Field>
+        <Field label="City / town you are based in *" error={errors.city}>
+          <select value={f.city} onChange={set('city')}>
+            <option value="">Choose your city…</option>
+            {meta.cities.map((x) => <option key={x}>{x}</option>)}
+          </select>
+        </Field>
+        <Field label="Area / neighbourhood *" error={errors.area}><input value={f.area} onChange={set('area')} placeholder="e.g. Kaonga, Kabulonga, Riverside" /></Field>
         <Field label="Years of experience (optional)"><input type="number" min="0" value={f.experienceYears} onChange={set('experienceYears')} /></Field>
         <Field label="MoMo number (optional)" hint="For subscription payments and receipts"><input inputMode="tel" value={f.momoNumber} onChange={set('momoNumber')} /></Field>
       </Section>
