@@ -143,7 +143,7 @@ tr:hover td { background: #fafcfd; }
 @media (max-width: 420px) {
   .container { padding: 0 14px; }
   .cta .btn { width: 100%; text-align: center; }
-  .brand-text b { display: none; }
+  .brand { font-size: .9rem; } .brand .logo { flex-shrink: 0; }
   .filters select, .toolbar select { width: 100%; }
   .toolbar .seg { width: 100%; } .seg button { flex: 1; padding: 8px 6px; font-size: .85rem; }
   .section-box { padding: 14px 12px 4px; }
@@ -196,3 +196,14 @@ td .btn-sm { display: block; margin-top: 6px; }
 .pay-online { display: grid; gap: 8px; background: #f3f8fa; border-radius: 12px; padding: 12px; }
 .paylink { display: grid; gap: 8px; } .paylink input { font-size: .78rem; }
 a.btn-sm { display: inline-block; text-decoration: none; }
+
+/* Hamburger menu on small screens */
+.burger { display: none; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 10px; background: #fff; cursor: pointer; padding: 0; flex-direction: column; justify-content: center; align-items: center; gap: 5px; }
+.burger span { display: block; width: 20px; height: 2px; background: var(--text); border-radius: 2px; }
+@media (max-width: 640px) {
+  .nav-inner { flex-wrap: wrap; }
+  .burger { display: flex; }
+  .nav nav { display: none; flex-direction: column; width: 100%; gap: 2px; padding: 6px 0 10px; }
+  .nav nav.open { display: flex; }
+  .nav nav a { padding: 12px 14px; font-size: 1rem; }
+}
