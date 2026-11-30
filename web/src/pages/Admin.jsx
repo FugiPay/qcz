@@ -174,6 +174,7 @@ export default function Admin({ meta }) {
     return (
       <form className="card login" onSubmit={login}>
         <h2>Admin sign in</h2>
+        <p className="muted">Quick Connect Zambia staff only.</p>
         <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="Password" autoFocus />
         {err && <p className="error">{err}</p>}
         <button className="btn">Sign in</button>
@@ -181,39 +182,144 @@ export default function Admin({ meta }) {
     );
 
   const count = (list, s) => list.filter((r) => r.status === s).length;
-  const stats = [
-    ['New requests', count(requests, 'new'), 'warn'],
-    ['Providers awaiting review', count(providers, 'pending'), 'warn'],
-    ['Connection fees due', money(summary?.feesDue), 'warn'],
-    ['Connection fees collected', money(summary?.connectionFees), 'ok'],
-    ['Subscriptions collected', money(summary?.subscriptions), 'ok'],
-    ['Active subscriptions', summary?.activeSubscriptions ?? 0, 'ok'],
+  const jump = (t, status = '') => { setTab(t); setTimeout(() => setStatusFilter(status), 0); };
+  const attention = [
+    ['New requests', count(requests, 'new'), () => jump('requests', 'new')],
+    ['Providers to review', count(providers, 'pending'), () => jump('providers', 'pending')],
+    ['Connection fees due', money(summary?.feesDue), () => jump('requests', 'matched')],
+  ];
+  const revenue = [
+    ['Connection fees collected', money(summary?.connectionFees)],
+    ['Subscriptions collected', money(summary?.subscriptions)],
+    ['Active subscriptions', summary?.activeSubscriptions ?? 0],
   ];
   const statuses = tab === 'requests' ? meta.statuses : meta.providerStatuses;
   const tierRank = (p) => (isActive(p) ? (tierOf(meta, p.plan)?.rank || 0) : 0);
   // Highest active tier first, so Premium providers get first pick of new leads
   const eligible = (r) => providers.filter((p) => p.status === 'verified' && p.services.includes(r.service) && (r.category === 'transport' || !r.city || !p.city || r.city === p.city)).sort((a, b) => tierRank(b) - tierRank(a));
+  const filtersOn = q || statusFilter || catFilter || cityFilter;
+  const clearFilters = () => { setQ(''); setStatusFilter(''); setCatFilter(''); setCityFilter(''); };
+  const when = (d) => new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ', ' + new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const SubPill = ({ p }) => isActive(p)
+    ? <span className="pill pill-ok">{tierName(meta, p.plan)} until {fmtDate(p.paidUntil)}</span>
+    : p.paidUntil ? <span className="pill pill-warn">Expired {fmtDate(p.paidUntil)}</span> : <span className="pill">No subscription</span>;
+
+  const RequestRow = ({ r }) => (
+    <article className="row-card">
+      <div className="rc-col rc-who">
+        <strong>{r.fullName}</strong>
+        <a href={waLink(r.phone)} target="_blank" rel="noreferrer">{r.phone}</a>
+        <span className="rc-sub"><CityCell row={r} meta={meta} onSet={setReqCity} />{r.landmark ? `, ${r.landmark}` : ''}</span>
+        <span className="rc-time">{when(r.createdAt)}</span>
+      </div>
+      <div className="rc-col rc-what">
+        <div className="rc-tags"><span className="tag">{catName(r.category)}</span><strong>{r.service}</strong></div>
+        <p>{r.description}</p>
+        <span className="rc-sub">{r.when}{r.budget ? ` · ${r.budget}` : ''}</span>
+        {r.requestedProvider && <span className="req-artisan">Asked for: {provName(r.requestedProvider)}</span>}
+      </div>
+      <div className="rc-col rc-act">
+        {r.status === 'matched' ? (
+          <>
+            <span className="status s-matched">Matched</span>
+            <strong>{provName(r.matchedProvider || {})}</strong>
+            {r.matchedProvider && <a href={waLink(r.matchedProvider.phone)} target="_blank" rel="noreferrer">{r.matchedProvider.phone}</a>}
+            {r.feeStatus === 'paid' ? <span className="pill pill-ok">{money(r.connectionFee)} fee paid</span> : (
+              <>
+                <span className="pill pill-warn">{money(r.connectionFee)} fee due</span>
+                <div className="row-actions">
+                  <button className="btn btn-sm" onClick={() => doFeeLink(r)}>Payment link</button>
+                  <button className="btn btn-sm btn-light" onClick={() => doFeePaid(r)}>Mark paid</button>
+                  <button className="link-danger" onClick={() => doUnmatch(r)}>Unmatch</button>
+                </div>
+              </>
+            )}
+          </>
+        ) : matching?.id === r._id ? (
+          <div className="match-box">
+            <select value={matching.providerId} onChange={(e) => setMatching({ id: r._id, providerId: e.target.value })}>
+              <option value="">Choose provider…</option>
+              {eligible(r).map((p) => <option key={p._id} value={p._id}>{provName(p)} {isActive(p) ? `· ${tierName(meta, p.plan)}` : '(no active subscription)'}</option>)}
+            </select>
+            {!eligible(r).length && <small>No verified provider offers this service{r.city ? ` in ${r.city}` : ''} yet.</small>}
+            <div className="row-actions">
+              <button className="btn btn-sm" disabled={!matching.providerId} onClick={() => doMatch(r, matching.providerId)}>Confirm match</button>
+              <button className="link-danger" onClick={() => setMatching(null)}>Cancel</button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <select className={`status s-${r.status}`} value={r.status} onChange={(e) => setReqStatus(r, e.target.value)}>
+              {['new', 'contacted', 'closed'].map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+            {r.status !== 'closed' && <button className="btn btn-sm" onClick={() => setMatching({ id: r._id, providerId: r.requestedProvider && eligible(r).some((p) => p._id === r.requestedProvider._id) ? r.requestedProvider._id : '' })}>Match to provider</button>}
+          </>
+        )}
+      </div>
+    </article>
+  );
+
+  const ProviderRow = ({ p }) => (
+    <article className="row-card">
+      <div className="rc-col rc-who">
+        <strong>{provName(p)}</strong>
+        {p.businessName && <span className="rc-sub">{p.fullName}</span>}
+        <a href={waLink(p.phone)} target="_blank" rel="noreferrer">{p.phone}</a>
+        <span className="rc-sub"><CityCell row={p} meta={meta} onSet={setProvCity} /></span>
+        {p.nrc && <span className="rc-time">NRC {p.nrc}</span>}
+      </div>
+      <div className="rc-col rc-what">
+        <span className="tag">{catName(p.category)}</span>
+        <div className="chips">{p.services.map((x) => <span key={x} className="chip">{x}</span>)}</div>
+        {p.details && <p>{p.details}</p>}
+        <span className="rc-time">Joined {fmtDate(p.createdAt)}</span>
+      </div>
+      <div className="rc-col rc-act">
+        <select className={`status s-${p.status}`} value={p.status} onChange={(e) => setProvStatus(p, e.target.value)}>
+          {meta.providerStatuses.map((s) => <option key={s} value={s}>{s}</option>)}
+        </select>
+        <SubPill p={p} />
+        <button className="btn btn-sm" onClick={() => setSubFor(p)}>Subscription</button>
+      </div>
+    </article>
+  );
 
   return (
     <div className="admin">
       <div className="admin-head">
-        <h2>Dashboard</h2>
-        <button className="btn btn-light" onClick={load}>Refresh</button>
+        <div><h2>Dashboard</h2><span className="muted">Requests, providers and payments</span></div>
+        <div className="row-actions">
+          <button className="btn btn-light btn-sm" onClick={load}>Refresh</button>
+          <button className="btn btn-light btn-sm" onClick={() => { sessionStorage.removeItem('qcz_token'); setToken(''); }}>Sign out</button>
+        </div>
       </div>
 
-      <div className="stats">
-        {stats.map(([label, n, tone]) => (
-          <div key={label} className={`stat ${tone}`}><span className="stat-n">{n}</span><span>{label}</span></div>
-        ))}
-      </div>
-
-      <div className="card">
-        <div className="toolbar">
-          <div className="seg">
-            <button className={tab === 'requests' ? 'on' : ''} onClick={() => setTab('requests')}>Client requests ({requests.length})</button>
-            <button className={tab === 'providers' ? 'on' : ''} onClick={() => setTab('providers')}>Providers ({providers.length})</button>
+      <div className="stat-groups">
+        <div>
+          <h4 className="group-title">Needs attention</h4>
+          <div className="stats">
+            {attention.map(([label, n, fn]) => (
+              <button key={label} className="stat warn" onClick={fn}><span className="stat-n">{n}</span><span>{label}</span></button>
+            ))}
           </div>
-          <input className="search" placeholder="Search name, phone, area, job…" value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
+        <div>
+          <h4 className="group-title">Revenue</h4>
+          <div className="stats">
+            {revenue.map(([label, n]) => (
+              <div key={label} className="stat ok"><span className="stat-n">{n}</span><span>{label}</span></div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="card admin-panel">
+        <div className="seg">
+          <button className={tab === 'requests' ? 'on' : ''} onClick={() => setTab('requests')}>Client requests <b>{requests.length}</b></button>
+          <button className={tab === 'providers' ? 'on' : ''} onClick={() => setTab('providers')}>Providers <b>{providers.length}</b></button>
+        </div>
+        <div className="toolbar">
+          <input className="search" placeholder="Search name, phone, area or job…" value={q} onChange={(e) => setQ(e.target.value)} />
           <select value={cityFilter} onChange={(e) => setCityFilter(e.target.value)}>
             <option value="">All cities</option>
             {meta.cities.map((c) => <option key={c}>{c}</option>)}
@@ -224,94 +330,18 @@ export default function Admin({ meta }) {
           </select>
           <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
             <option value="">All statuses</option>
-            {statuses.map((s) => <option key={s}>{s}</option>)}
+            {statuses.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
+        </div>
+        <div className="result-bar">
+          <span>{filtered.length} {filtered.length === 1 ? 'result' : 'results'}</span>
+          {filtersOn && <button className="link-btn" onClick={clearFilters}>Clear filters</button>}
         </div>
         {err && <p className="error">{err}</p>}
 
-        <div className="table-wrap">
-          {tab === 'requests' ? (
-            <table>
-              <thead><tr><th>Received</th><th>Client</th><th>Job</th><th>Status and connection</th></tr></thead>
-              <tbody>
-                {filtered.map((r) => (
-                  <tr key={r._id}>
-                    <td className="nowrap">{new Date(r.createdAt).toLocaleDateString()}<small>{new Date(r.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small></td>
-                    <td><strong>{r.fullName}</strong><a href={waLink(r.phone)} target="_blank" rel="noreferrer">{r.phone}</a><small><CityCell row={r} meta={meta} onSet={setReqCity} />{r.landmark ? `, ${r.landmark}` : ''}</small></td>
-                    <td>
-                      <small>{catName(r.category)}</small>
-                      <strong>{r.service}</strong>
-                      <small>{r.description}</small>
-                      <small>{r.when}{r.budget ? ` · ${r.budget}` : ''}</small>
-                      {r.requestedProvider && <small className="req-artisan">Requested: {provName(r.requestedProvider)}</small>}
-                    </td>
-                    <td>
-                      {r.status === 'matched' ? (
-                        <div className="matched">
-                          <span className="status s-matched">matched</span>
-                          <strong>{provName(r.matchedProvider || {})}</strong>
-                          {r.matchedProvider && <a href={waLink(r.matchedProvider.phone)} target="_blank" rel="noreferrer">{r.matchedProvider.phone}</a>}
-                          {r.feeStatus === 'paid' ? <small className="ok-text">✔ {money(r.connectionFee)} fee paid</small> : (
-                            <div className="row-actions">
-                              <small className="warn-text">{money(r.connectionFee)} fee due</small>
-                              <button className="btn btn-sm" onClick={() => doFeeLink(r)}>Payment link</button>
-                              <button className="btn btn-sm btn-light" onClick={() => doFeePaid(r)}>Mark paid</button>
-                              <button className="link-danger" onClick={() => doUnmatch(r)}>Unmatch</button>
-                            </div>
-                          )}
-                        </div>
-                      ) : matching?.id === r._id ? (
-                        <div className="match-box">
-                          <select value={matching.providerId} onChange={(e) => setMatching({ id: r._id, providerId: e.target.value })}>
-                            <option value="">Choose provider…</option>
-                            {eligible(r).map((p) => <option key={p._id} value={p._id}>{provName(p)} {isActive(p) ? `· ${tierName(meta, p.plan)}` : '(no active subscription)'}</option>)}
-                          </select>
-                          {!eligible(r).length && <small>No verified provider offers this service{r.city ? ` in ${r.city}` : ''} yet.</small>}
-                          <div className="row-actions">
-                            <button className="btn btn-sm" disabled={!matching.providerId} onClick={() => doMatch(r, matching.providerId)}>Confirm match</button>
-                            <button className="link-danger" onClick={() => setMatching(null)}>Cancel</button>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="row-actions">
-                          <select className={`status s-${r.status}`} value={r.status} onChange={(e) => setReqStatus(r, e.target.value)}>
-                            {['new', 'contacted', 'closed'].map((s) => <option key={s}>{s}</option>)}
-                          </select>
-                          {r.status !== 'closed' && <button className="btn btn-sm" onClick={() => setMatching({ id: r._id, providerId: r.requestedProvider && eligible(r).some((p) => p._id === r.requestedProvider._id) ? r.requestedProvider._id : '' })}>Match…</button>}
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-                {!filtered.length && <tr><td colSpan="4" className="center muted">Nothing here yet.</td></tr>}
-              </tbody>
-            </table>
-          ) : (
-            <table>
-              <thead><tr><th>Added</th><th>Provider</th><th>Phone</th><th>Area</th><th>Services</th><th>Subscription</th><th>Status</th></tr></thead>
-              <tbody>
-                {filtered.map((p) => (
-                  <tr key={p._id}>
-                    <td className="nowrap">{new Date(p.createdAt).toLocaleDateString()}</td>
-                    <td><strong>{provName(p)}</strong>{p.businessName && <small>{p.fullName}</small>}<small>{catName(p.category)}</small>{p.nrc && <small>NRC {p.nrc}</small>}</td>
-                    <td><a href={waLink(p.phone)} target="_blank" rel="noreferrer">{p.phone}</a></td>
-                    <td><CityCell row={p} meta={meta} onSet={setProvCity} /></td>
-                    <td>{p.services.join(', ')}{p.details && <small>{p.details}</small>}</td>
-                    <td>
-                      {isActive(p) ? <span className="ok-text">● {tierName(meta, p.plan)} until {fmtDate(p.paidUntil)}</span> : p.paidUntil ? <span className="warn-text">Expired {fmtDate(p.paidUntil)}</span> : <span className="muted">None</span>}
-                      <button className="btn btn-sm" onClick={() => setSubFor(p)}>Subscription</button>
-                    </td>
-                    <td>
-                      <select className={`status s-${p.status}`} value={p.status} onChange={(e) => setProvStatus(p, e.target.value)}>
-                        {meta.providerStatuses.map((s) => <option key={s}>{s}</option>)}
-                      </select>
-                    </td>
-                  </tr>
-                ))}
-                {!filtered.length && <tr><td colSpan="7" className="center muted">Nothing here yet.</td></tr>}
-              </tbody>
-            </table>
-          )}
+        <div className="rows">
+          {filtered.map((r) => (tab === 'requests' ? <RequestRow key={r._id} r={r} /> : <ProviderRow key={r._id} p={r} />))}
+          {!filtered.length && <div className="empty-rows">{filtersOn ? 'Nothing matches these filters.' : 'Nothing here yet.'}</div>}
         </div>
       </div>
 
