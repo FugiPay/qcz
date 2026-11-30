@@ -1,6 +1,9 @@
 // Set to your deployed API (https) or your computer's LAN IP while testing, e.g. http://192.168.1.10:5000/api
 export const API_URL = 'http://192.168.1.10:5000/api';
 
+// Public address of the web app (where providers pay their subscription)
+export const WEB_URL = 'https://qczambia.web.app';
+
 async function req(path, opts = {}) {
   const res = await fetch(API_URL + path, { ...opts, headers: { 'Content-Type': 'application/json' } });
   const data = await res.json().catch(() => ({}));

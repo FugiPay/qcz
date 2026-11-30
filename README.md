@@ -26,3 +26,21 @@ npx expo start
 ```
 
 Categories and services live in `server/src/meta.js`; the apps read them from `/api/meta`.
+
+## Provider tiers
+
+Tiers live in `server/src/meta.js` (`TIERS`): Basic, Standard, Premium. **The prices (K100 / K250 / K500 a month) and perks are placeholders. Edit them there and redeploy.** Tiers affect:
+- Browse ordering (Premium first, then Standard, then Basic, then by experience) and a badge on the card. Only providers with an active subscription get a badge or boost.
+- Admin: the Match list shows providers by tier, so Premium providers get first pick of new leads.
+
+## Online payments (Flutterwave)
+
+Clients pay the K100 connection fee and providers pay subscriptions through Flutterwave hosted checkout (mobile money and cards, ZMW). Manual recording in the admin dashboard still works.
+
+Setup:
+1. Flutterwave dashboard → Settings → API: copy the **Secret key** into Render as `FLW_SECRET_KEY`. Use test keys first.
+2. Settings → Webhooks: set the URL to `https://<your-service>.onrender.com/api/pay/webhook` and a **Secret hash** (any long random string). Put the same string in Render as `FLW_SECRET_HASH`.
+3. Render env: `WEB_URL=https://qczambia.web.app` (no trailing slash) and `PAYMENT_EMAIL` (a QCZ inbox used when a payer gives no email).
+4. Make sure mobile money for Zambia is enabled on your Flutterwave account (it may need approval).
+
+How it works: the server creates a payment link; the customer pays; Flutterwave redirects to `/pay-result` on the web app, which asks the server to verify with Flutterwave. The webhook does the same if the customer closes the page. A payment is applied once only (checked by amount, currency and reference). Providers pay from the **Plans** page; admin can create links for a provider or a matched client and send them over WhatsApp.

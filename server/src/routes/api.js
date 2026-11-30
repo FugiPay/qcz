@@ -1,13 +1,16 @@
 import { Router } from 'express';
 import jwt from 'jsonwebtoken';
 import rateLimit from 'express-rate-limit';
+import crypto from 'crypto';
 import mongoose from 'mongoose';
 import Provider from '../models/Provider.js';
 import Request from '../models/Request.js';
 import Payment from '../models/Payment.js';
+import Transaction from '../models/Transaction.js';
+import { startSubscriptionPayment, startConnectionPayment, settle } from '../services/payments.js';
 import {
   CATEGORIES, CATEGORY_IDS, SERVICES_BY_CATEGORY, ALL_SERVICES, categoryOf,
-  WHEN, BUDGETS, STATUSES, PROVIDER_STATUSES, PLANS, BILLING,
+  WHEN, BUDGETS, STATUSES, PROVIDER_STATUSES, TIERS, TIER_IDS, tierRank, SUBSCRIPTION_MONTHS, BILLING,
 } from '../meta.js';
 
 const router = Router();
@@ -32,7 +35,7 @@ function auth(req, res, next) {
 const populateRequest = (q) => q.populate('requestedProvider matchedProvider', 'fullName businessName phone paidUntil plan');
 
 router.get('/meta', (_req, res) =>
-  res.json({ categories: CATEGORIES, when: WHEN, budgets: BUDGETS, statuses: STATUSES, providerStatuses: PROVIDER_STATUSES, plans: PLANS, billing: BILLING })
+  res.json({ categories: CATEGORIES, when: WHEN, budgets: BUDGETS, statuses: STATUSES, providerStatuses: PROVIDER_STATUSES, tiers: TIERS, months: SUBSCRIPTION_MONTHS, billing: BILLING })
 );
 
 // ---- Public directory: verified providers only. No phone numbers or NRC: clients are connected through QCZ. ----
@@ -46,11 +49,14 @@ router.get('/providers', async (req, res) => {
     filter.$or = [{ fullName: re }, { businessName: re }, { area: re }, { details: re }];
   }
   const list = await Provider.find(filter)
-    .select('fullName businessName category services area details experienceYears')
-    .sort('-experienceYears')
+    .select('fullName businessName category services area details experienceYears plan paidUntil')
     .limit(300)
     .lean();
-  res.json(list.map(({ _id, ...p }) => ({ id: _id, ...p })));
+  const now = new Date();
+  // Higher tiers (with an active subscription) rank first. The paid-until date itself is never exposed.
+  const out = list.map(({ _id, plan, paidUntil, ...p }) => ({ id: _id, ...p, tier: paidUntil && paidUntil > now ? plan : undefined }));
+  out.sort((a, b) => tierRank(b.tier) - tierRank(a.tier) || (b.experienceYears || 0) - (a.experienceYears || 0));
+  res.json(out);
 });
 
 // ---- Client asks to be connected ----
@@ -183,7 +189,7 @@ router.post('/admin/providers/:id/subscription', auth, async (req, res) => {
   const { plan, months, amount, note } = req.body || {};
   const m = Number(months);
   const amt = Number(amount);
-  if (!PLANS.includes(plan)) return res.status(400).json({ error: 'Choose a plan' });
+  if (!TIER_IDS.includes(plan)) return res.status(400).json({ error: 'Choose a tier' });
   if (!Number.isInteger(m) || m < 1 || m > 24) return res.status(400).json({ error: 'Months must be between 1 and 24' });
   if (!(amt >= 0)) return res.status(400).json({ error: 'Enter the amount received' });
   const p = validId(req.params.id) && (await Provider.findById(req.params.id));
@@ -199,5 +205,57 @@ router.post('/admin/providers/:id/subscription', auth, async (req, res) => {
 router.get('/admin/providers/:id/payments', auth, async (req, res) =>
   res.json(validId(req.params.id) ? await Payment.find({ provider: req.params.id }).sort('-createdAt').limit(50) : [])
 );
+
+// ---- Online payments (Flutterwave) ----
+const payLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 15 });
+const verifyLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 60 });
+const last9 = (p) => clean(p).slice(-9);
+
+// A verified provider pays or renews their own subscription. They identify themselves by their registered phone number.
+router.post('/pay/subscription', payLimiter, async (req, res) => {
+  const { phone, tier, months, email } = req.body || {};
+  if (!phoneOk(phone)) return res.status(400).json({ error: 'Enter the phone number you registered with' });
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return res.status(400).json({ error: 'Enter a valid email or leave it blank' });
+  const re = new RegExp(`${last9(phone)}$`);
+  const p = await Provider.findOne({ status: 'verified', $or: [{ phone: re }, { altPhone: re }] });
+  if (!p) return res.status(404).json({ error: 'We could not find a verified provider with that number. Check the number, or contact us if you have just joined.' });
+  const { link, amount } = await startSubscriptionPayment(p, tier, months, email);
+  res.json({ link, amount, name: p.fullName.split(' ')[0] });
+});
+
+// Admin creates a link to send to a matched client (connection fee) or to a provider (subscription).
+router.post('/admin/requests/:id/pay-link', auth, async (req, res) => {
+  const r = validId(req.params.id) && (await Request.findById(req.params.id));
+  if (!r || r.status !== 'matched' || r.feeStatus !== 'due') return res.status(400).json({ error: 'No connection fee is due on this request' });
+  res.json(await startConnectionPayment(r));
+});
+router.post('/admin/providers/:id/pay-link', auth, async (req, res) => {
+  const p = validId(req.params.id) && (await Provider.findById(req.params.id));
+  if (!p) return res.status(404).json({ error: 'Not found' });
+  res.json(await startSubscriptionPayment(p, req.body?.tier, req.body?.months, req.body?.email));
+});
+
+// The customer lands here (via the web app) after Flutterwave redirects them back. We verify with Flutterwave, never trust the URL.
+router.get('/pay/verify', verifyLimiter, async (req, res) => {
+  const { tx_ref: txRef, transaction_id: flwId, status } = req.query;
+  if (!txRef) return res.status(400).json({ error: 'Missing reference' });
+  const tx = flwId && status !== 'cancelled' ? await settle(String(txRef), String(flwId)) : await Transaction.findOne({ txRef: String(txRef) });
+  if (!tx) return res.status(404).json({ error: 'Unknown payment reference' });
+  res.json({ status: status === 'cancelled' && tx.status === 'pending' ? 'cancelled' : tx.status, purpose: tx.purpose, amount: tx.amount, tier: tx.tier, months: tx.months });
+});
+
+// Flutterwave calls this when a payment completes, even if the customer closes the page. Protected by the secret hash.
+router.post('/pay/webhook', async (req, res) => {
+  const secret = process.env.FLW_SECRET_HASH || '';
+  const sig = String(req.get('verif-hash') || '');
+  const ok = secret && sig.length === secret.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(secret));
+  if (!ok) return res.status(401).end();
+  const d = req.body?.data;
+  if (req.body?.event === 'charge.completed' && d?.tx_ref && d?.id) {
+    try { await settle(String(d.tx_ref), String(d.id)); }
+    catch (e) { if (e.status !== 404) { console.error('Webhook settle failed', e.message); return res.status(500).end(); } }
+  }
+  res.status(200).end();
+});
 
 export default router;

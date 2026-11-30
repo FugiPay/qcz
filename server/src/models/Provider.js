@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { CATEGORY_IDS, PROVIDER_STATUSES, PLANS } from '../meta.js';
+import { CATEGORY_IDS, PROVIDER_STATUSES, TIER_IDS } from '../meta.js';
 
 const schema = new mongoose.Schema(
   {
@@ -16,7 +16,7 @@ const schema = new mongoose.Schema(
     momoNumber: { type: String, trim: true, maxlength: 20 },
     agreedToTerms: { type: Boolean, required: true },
     status: { type: String, enum: PROVIDER_STATUSES, default: 'pending' },
-    plan: { type: String, enum: PLANS },
+    plan: { type: String, enum: TIER_IDS }, // subscription tier
     paidUntil: { type: Date }, // subscription end date
     notes: { type: String, maxlength: 1000 },
   },

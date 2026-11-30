@@ -17,20 +17,20 @@ const daysAhead = (d) => new Date(Date.now() + d * 864e5);
 const P = (category, fullName, services, area, details, extra = {}) => ({ category, fullName, services, area, details, status: 'verified', ...extra });
 
 const providers = [
-  P('artisans', 'Chanda Mwamba', ['Plumbing & Pipefitting'], 'Town Centre, Mazabuka', 'Leaks, blocked drains, geyser and tap installation.', { businessName: 'Mwamba Plumbing Works', experienceYears: 9, plan: 'Band 3', paidUntil: daysAhead(20) }),
-  P('artisans', 'Joseph Banda', ['Electrical and Wiring', 'Solar & Backup Power'], 'Kaonga, Mazabuka', 'House wiring, DB boards, solar and inverter installs.', { businessName: 'Banda Electrical', experienceYears: 12, plan: 'Band 4', paidUntil: daysAhead(9) }),
-  P('artisans', 'Patrick Zulu', ['Welding & Fabrication'], 'Nakambala, Mazabuka', 'Gates, burglar bars, steel doors and trailers.', { businessName: 'PZ Welding & Fabrication', experienceYears: 15, plan: 'Band 2', paidUntil: daysAgo(6) }),
-  P('artisans', 'Grace Tembo', ['Painting & Tiling'], 'Highlanders, Mazabuka', 'Interior and exterior painting, floor and wall tiling.', { businessName: 'Tembo Paints & Tiles', experienceYears: 7, plan: 'Band 1', paidUntil: daysAhead(14) }),
-  P('domestic', 'Mary Tembo', ['Maid / House help', 'Nanny / Childminder'], 'Hillside, Mazabuka', 'Live-out, Monday to Friday. References available.', { experienceYears: 6, plan: 'Band 1', paidUntil: daysAhead(11) }),
-  P('domestic', 'Joseph Mulenga', ['Garden boy / Gardener'], 'Plan 2000, Mazabuka', 'Lawns, hedges, flower and vegetable beds. Weekends too.', { experienceYears: 4, plan: 'Band 1', paidUntil: daysAhead(25) }),
-  P('domestic', 'Agnes Phiri', ['Cleaner', 'Laundry & Ironing'], 'Kaonga, Mazabuka', 'Once-off or weekly cleaning. Brings own supplies on request.', { experienceYears: 3, plan: 'Band 1', paidUntil: daysAhead(5) }),
-  P('errands', 'Felix Nkhata', ['Errand runner', 'Delivery / Courier'], 'Town Centre, Mazabuka', 'On a motorbike. Errands and deliveries around Mazabuka town.', { plan: 'Band 2', paidUntil: daysAhead(17) }),
-  P('errands', 'Esther Daka', ['Shopping & queueing'], 'Highlanders, Mazabuka', 'Bank, ZRA, utility and shop queues so you do not have to.', { plan: 'Band 1', paidUntil: daysAhead(8) }),
-  P('transport', 'Peter Chileshe', ['Mazabuka → Lusaka', 'Lusaka → Mazabuka'], 'Town Centre, Mazabuka', 'Toyota Noah, 6 seats. Leaves Mazabuka most mornings around 06:00, returns from Lusaka at 15:00.', { plan: 'Band 3', paidUntil: daysAhead(22) }),
-  P('transport', 'Lucy Mwale', ['Mazabuka → Lusaka'], 'Hillside, Mazabuka', 'Travelling to Lusaka every Friday at 07:00. Seats and small parcels.', { plan: 'Band 1', paidUntil: daysAhead(13) }),
-  P('transport', 'Brian Katongo', ['Other trips / Hire'], 'Kabulonga, Lusaka', 'Car hire with driver for trips around Lusaka and the Southern Province.', { plan: 'Band 2', paidUntil: daysAhead(3) }),
-  P('property', 'Ruth Banda', ['Houses for rent', 'Apartments'], 'Town Centre, Mazabuka', 'Houses, flats and rooms to rent in Mazabuka town and Hillside.', { businessName: 'Banda Properties', plan: 'Band 4', paidUntil: daysAhead(27) }),
-  P('property', 'Daniel Moyo', ['Houses for sale'], 'Kaonga, Mazabuka', 'Houses for sale in Mazabuka and surrounding areas. Viewings by appointment.', { plan: 'Band 2', paidUntil: daysAhead(10) }),
+  P('artisans', 'Chanda Mwamba', ['Plumbing & Pipefitting'], 'Town Centre, Mazabuka', 'Leaks, blocked drains, geyser and tap installation.', { businessName: 'Mwamba Plumbing Works', experienceYears: 9, plan: 'standard', paidUntil: daysAhead(20) }),
+  P('artisans', 'Joseph Banda', ['Electrical and Wiring', 'Solar & Backup Power'], 'Kaonga, Mazabuka', 'House wiring, DB boards, solar and inverter installs.', { businessName: 'Banda Electrical', experienceYears: 12, plan: 'premium', paidUntil: daysAhead(9) }),
+  P('artisans', 'Patrick Zulu', ['Welding & Fabrication'], 'Nakambala, Mazabuka', 'Gates, burglar bars, steel doors and trailers.', { businessName: 'PZ Welding & Fabrication', experienceYears: 15, plan: 'basic', paidUntil: daysAgo(6) }),
+  P('artisans', 'Grace Tembo', ['Painting & Tiling'], 'Highlanders, Mazabuka', 'Interior and exterior painting, floor and wall tiling.', { businessName: 'Tembo Paints & Tiles', experienceYears: 7, plan: 'basic', paidUntil: daysAhead(14) }),
+  P('domestic', 'Mary Tembo', ['Maid / House help', 'Nanny / Childminder'], 'Hillside, Mazabuka', 'Live-out, Monday to Friday. References available.', { experienceYears: 6, plan: 'basic', paidUntil: daysAhead(11) }),
+  P('domestic', 'Joseph Mulenga', ['Garden boy / Gardener'], 'Plan 2000, Mazabuka', 'Lawns, hedges, flower and vegetable beds. Weekends too.', { experienceYears: 4, plan: 'basic', paidUntil: daysAhead(25) }),
+  P('domestic', 'Agnes Phiri', ['Cleaner', 'Laundry & Ironing'], 'Kaonga, Mazabuka', 'Once-off or weekly cleaning. Brings own supplies on request.', { experienceYears: 3, plan: 'basic', paidUntil: daysAhead(5) }),
+  P('errands', 'Felix Nkhata', ['Errand runner', 'Delivery / Courier'], 'Town Centre, Mazabuka', 'On a motorbike. Errands and deliveries around Mazabuka town.', { plan: 'basic', paidUntil: daysAhead(17) }),
+  P('errands', 'Esther Daka', ['Shopping & queueing'], 'Highlanders, Mazabuka', 'Bank, ZRA, utility and shop queues so you do not have to.', { plan: 'basic', paidUntil: daysAhead(8) }),
+  P('transport', 'Peter Chileshe', ['Mazabuka → Lusaka', 'Lusaka → Mazabuka'], 'Town Centre, Mazabuka', 'Toyota Noah, 6 seats. Leaves Mazabuka most mornings around 06:00, returns from Lusaka at 15:00.', { plan: 'standard', paidUntil: daysAhead(22) }),
+  P('transport', 'Lucy Mwale', ['Mazabuka → Lusaka'], 'Hillside, Mazabuka', 'Travelling to Lusaka every Friday at 07:00. Seats and small parcels.', { plan: 'basic', paidUntil: daysAhead(13) }),
+  P('transport', 'Brian Katongo', ['Other trips / Hire'], 'Kabulonga, Lusaka', 'Car hire with driver for trips around Lusaka and the Southern Province.', { plan: 'basic', paidUntil: daysAhead(3) }),
+  P('property', 'Ruth Banda', ['Houses for rent', 'Apartments'], 'Town Centre, Mazabuka', 'Houses, flats and rooms to rent in Mazabuka town and Hillside.', { businessName: 'Banda Properties', plan: 'premium', paidUntil: daysAhead(27) }),
+  P('property', 'Daniel Moyo', ['Houses for sale'], 'Kaonga, Mazabuka', 'Houses for sale in Mazabuka and surrounding areas. Viewings by appointment.', { plan: 'basic', paidUntil: daysAhead(10) }),
   // Not in the public directory yet
   P('artisans', 'Kennedy Lungu', ['Appliance / Fridge / AC'], 'Plan 2000, Mazabuka', 'Fridge and AC repairs.', { status: 'pending', experienceYears: 5 }),
   P('domestic', 'Mutale Sakala', ['Maid / House help'], 'Kabulonga, Lusaka', 'Full-time or part-time.', { status: 'pending' }),
@@ -76,7 +76,7 @@ async function main() {
 
   // Subscription payments for every provider that has a plan
   created.filter((p) => p.plan).forEach((p, i) =>
-    payments.push({ kind: 'subscription', amount: 100 * (1 + Number(p.plan.split(' ')[1])), provider: p._id, plan: p.plan, months: 1, note: `${TAG} demo subscription`, createdAt: daysAgo(10 + i) })
+    payments.push({ kind: 'subscription', amount: ({ basic: 100, standard: 250, premium: 500 })[p.plan], provider: p._id, plan: p.plan, months: 1, note: `${TAG} demo subscription`, createdAt: daysAgo(10 + i) })
   );
 
   const requests = R.map(([fullName, service, area, description, when, budget, status, requested, feeStatus, matched], i) => ({

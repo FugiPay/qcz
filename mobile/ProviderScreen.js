@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Text, View } from 'react-native';
-import { api } from './api';
+import { Text, View, Linking } from 'react-native';
+import { api, WEB_URL } from './api';
 import { Field, Input, Select, Button, Check } from './ui';
 
 const empty = { category: '', services: [], details: '', fullName: '', businessName: '', nrc: '', phone: '', altPhone: '', area: '', experienceYears: '', momoNumber: '', agreedToTerms: false };
@@ -37,7 +37,9 @@ export default function ProviderScreen({ meta }) {
     <View>
       <Text style={{ fontSize: 22, fontWeight: '800', marginBottom: 4 }}>Join as a provider</Text>
       <Text style={{ color: '#5b6b73', marginBottom: 8 }}>QCZ is a connector, not an employer. We verify you, call to confirm you are active, then send you confirmed leads. The client pays you directly and QCZ takes no cut of your job price.</Text>
-      <Text style={{ backgroundColor: '#fff8e8', padding: 12, borderRadius: 12, marginBottom: 14, fontSize: 13, overflow: 'hidden' }}>Providers take a subscription. Once you are verified we will share the plans and how to pay by MoMo.</Text>
+      <Text style={{ backgroundColor: '#fff8e8', padding: 12, borderRadius: 12, marginBottom: 14, fontSize: 13, overflow: 'hidden' }}>Providers take a monthly subscription (Basic, Standard or Premium). Once you are verified you can pay by mobile money or card.</Text>
+      <Button title="View plans and pay subscription" onPress={() => Linking.openURL(`${WEB_URL}/#subscribe`)} />
+      <View style={{ height: 12 }} />
       {errors.form ? <Text style={{ color: '#b42318' }}>{errors.form}</Text> : null}
       <Field label="Category *" error={errors.category}>
         <Select value={cat ? cat.name : ''} onChange={(name) => setF((p) => ({ ...p, category: meta.categories.find((c) => c.name === name)?.id || '', services: [] }))} options={meta.categories.map((c) => c.name)} />

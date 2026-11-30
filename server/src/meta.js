@@ -39,6 +39,15 @@ export const PROVIDER_STATUSES = ['pending', 'verified', 'rejected'];
 
 // Revenue model
 //  - Clients pay a once-off connection fee, only when QCZ connects them to an ACTIVE provider (no match, no charge).
-//  - Providers pay a subscription (plan + months). Prices are recorded per payment, so set them however you like.
-export const BILLING = { currency: 'K', connectionFee: 100 };
-export const PLANS = ['Band 1', 'Band 2', 'Band 3', 'Band 4', 'Band 5'];
+//  - Providers pay a monthly subscription for a tier. Tiers decide badge and placement in Browse, and who gets first pick on new leads.
+// NOTE: the prices below are PLACEHOLDERS. Change `monthly` (in kwacha) to your real prices, then redeploy.
+export const BILLING = { currency: 'K', currencyCode: 'ZMW', connectionFee: 100 };
+
+export const TIERS = [
+  { id: 'basic', name: 'Basic', rank: 1, monthly: 100, perks: ['Verified listing in the directory', 'Receive confirmed client leads'] },
+  { id: 'standard', name: 'Standard', rank: 2, monthly: 250, perks: ['Everything in Basic', 'Higher placement in Browse', 'Standard badge on your listing'] },
+  { id: 'premium', name: 'Premium', rank: 3, monthly: 500, perks: ['Everything in Standard', 'Top placement in Browse', 'Premium badge on your listing', 'First pick on new leads in your category'] },
+];
+export const TIER_IDS = TIERS.map((t) => t.id);
+export const tierRank = (id) => TIERS.find((t) => t.id === id)?.rank || 0;
+export const SUBSCRIPTION_MONTHS = [1, 3, 6, 12];

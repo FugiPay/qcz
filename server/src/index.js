@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import 'express-async-errors';
 import express from 'express';
 import cors from 'cors';
 import mongoose from 'mongoose';
@@ -12,12 +13,12 @@ app.use(express.json({ limit: '50kb' }));
 app.get('/health', (_req, res) => res.json({ ok: true }));
 app.use('/api', api);
 app.use((err, _req, res, _next) => {
-  console.error(err);
-  res.status(500).json({ error: 'Server error' });
+  if (!err.status) console.error(err);
+  res.status(err.status || 500).json({ error: err.status ? err.message : 'Server error' });
 });
 
 const port = process.env.PORT || 5000;
 mongoose
   .connect(process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/qcz')
-  .then(() => app.listen(port, () => console.log(`QCZ API on :${port} db succesfully connected`)))
+  .then(() => app.listen(port, () => console.log(`QCZ API on :${port}`)))
   .catch((e) => { console.error('Mongo connection failed', e.message); process.exit(1); });
