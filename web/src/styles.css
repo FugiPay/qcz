@@ -292,3 +292,8 @@ td .btn-sm { margin-top: 0; }
 .check .link-btn { font-size: inherit; padding: 0; }
 .modal h4 { margin: 18px 0 6px; }
 .modal .btn-sm { margin-top: 6px; }
+/* Town bar: breathing room above and below, label and select on one line */
+.town-bar { display: block; padding: 18px 0 20px; background: #fff; border-bottom: 1px solid var(--line); margin-bottom: 0; }
+.town-bar label { display: flex; align-items: center; gap: 10px; font-weight: 600; flex-wrap: wrap; }
+.town-bar select { width: auto; min-width: min(360px, 100%); margin: 0; }
+.logo-img { height: 46px; width: 46px; object-fit: contain; border-radius: 0; }
