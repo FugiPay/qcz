@@ -1,96 +1,112 @@
 import React, { useState } from 'react';
-import { api, savedCity, saveCity, money } from '../api.js';
-import { Field, Section, Success } from '../components.jsx';
+import { api, money, savedCity, saveCity } from '../api.js';
+import { Field, Section, Success, QueueBanner, TermsLink, DynamicField } from '../components.jsx';
+import { TARGET_NOTICE } from '../hours.js';
 
-const empty = { fullName: '', phone: '', city: '', area: '', landmark: '', service: '', description: '', when: '', budget: '' };
-const catOf = (meta, service) => meta.categories.find((c) => c.services.includes(service))?.id || '';
+const empty = { fullName: '', phone: '', city: '', area: '', landmark: '', description: '', service: '', agreed: false };
+const lineOf = (meta, service) => meta.categories.find((c) => c.services.includes(service))?.id || '';
 
 export default function ClientForm({ meta, prefill = {} }) {
-  const [category, setCategory] = useState(catOf(meta, prefill.service));
-  const [f, setF] = useState({ ...empty, city: [prefill.city, savedCity()].find((c) => c && meta.cities.includes(c)) || '', service: prefill.service && catOf(meta, prefill.service) ? prefill.service : '' });
+  const fee = money(meta.billing.bookingFee);
+  const [category, setCategory] = useState(prefill.category || lineOf(meta, prefill.service));
+  const [f, setF] = useState({
+    ...empty,
+    service: prefill.service && lineOf(meta, prefill.service) ? prefill.service : '',
+    city: [prefill.city, savedCity()].find((c) => c && meta.towns.some((t) => t.name === c)) || '',
+  });
+  const [details, setDetails] = useState({});
   const [artisan, setArtisan] = useState(prefill.provider ? { id: prefill.provider, name: prefill.providerName || 'selected provider' } : null);
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState('');
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
-  const cat = meta.categories.find((c) => c.id === category);
+  const line = meta.categories.find((c) => c.id === category);
+  const sub = line?.subServices.find((s) => s.name === f.service);
+  const town = meta.towns.find((t) => t.name === f.city);
 
   async function submit(e) {
     e.preventDefault();
     setBusy(true); setErrors({});
     try {
-      const res = await api.createRequest({ ...f, providerId: artisan?.id });
-      setDone(res.message); setF(empty); setCategory(''); setArtisan(null);
+      const { agreed, ...rest } = f;
+      const res = await api.createRequest({ ...rest, category, details, providerId: artisan?.id, agreedToTerms: agreed });
+      saveCity(f.city);
+      if (res.payUrl) { location.href = res.payUrl; return; } // secure Flutterwave checkout (mobile money or card)
+      setDone(res.message); setF({ ...empty, city: f.city }); setDetails({}); setCategory(''); setArtisan(null);
     } catch (err) {
       setErrors(err.errors || { form: err.message });
-    } finally { setBusy(false); }
+      setBusy(false);
+    }
   }
 
-  if (done) return <Success message={done} onAgain={() => setDone('')} />;
+  if (done) return <Success message={done} onAgain={() => setDone('')} again="Make another request" />;
 
   return (
     <form className="card" onSubmit={submit}>
-      <h2>Request a provider</h2>
-      <p className="muted">Tell us what you need and we will connect you to a verified provider. We call to confirm, and connect you within 30 minutes during working hours.</p>
-      <p className="note">A once-off {money(meta.billing.connectionFee)} connection fee applies when we connect you to an active provider. No match, no charge. You agree the job price with the provider and pay them directly.</p>
-      {errors.form && <p className="error">{errors.form}</p>}
+      <h2>Request a Provider</h2>
+      <p className="muted">Tell us what you need. {TARGET_NOTICE}</p>
+      <QueueBanner />
+
+      <div className="note fee">
+        <strong>{fee} Client Connecting / Booking Fee</strong>
+        <p>Paid via Mobile Money (MTN, Airtel, Zamtel) when you submit. Rolls over as credit if QCZ cannot match your request. Pay service fees directly to the provider.</p>
+      </div>
+
       {artisan && (
         <div className="picked">
-          <div><small>You are requesting</small><strong>{artisan.name}</strong></div>
-          <button type="button" className="btn btn-light" onClick={() => setArtisan(null)}>Remove</button>
+          <div><small>Requesting</small><strong>{artisan.name}</strong></div>
+          <button type="button" className="link-btn" onClick={() => setArtisan(null)}>Choose differently</button>
         </div>
       )}
-      {errors.providerId && <p className="error">{errors.providerId}</p>}
 
-      <Section title="What do you need?">
-        <Field label="Category *">
-          <select value={category} onChange={(e) => { setCategory(e.target.value); setF({ ...f, service: '' }); }} disabled={!!artisan}>
-            <option value="">Choose…</option>
-            {meta.categories.map((c) => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
+      <Section title="1. What do you need?">
+        <Field label="Service category *" error={errors.category}>
+          <select value={category} disabled={!!artisan} onChange={(e) => { setCategory(e.target.value); setF({ ...f, service: '' }); setDetails({}); }}>
+            <option value="">Choose a category…</option>
+            {meta.categories.map((c, i) => <option key={c.id} value={c.id}>{String(i + 1).padStart(2, '0')}. {c.name}</option>)}
           </select>
         </Field>
-        <Field label="Service *" error={errors.service}>
-          <select value={f.service} onChange={set('service')} disabled={!!artisan || !cat}>
-            <option value="">{cat ? 'Choose…' : 'Choose a category first'}</option>
-            {(cat?.services || []).map((s) => <option key={s}>{s}</option>)}
+        <Field label="Specific sub-service *" error={errors.service}>
+          <select value={f.service} disabled={!line || !!artisan} onChange={set('service')}>
+            <option value="">{line ? 'Choose a sub-service…' : 'Choose a category first'}</option>
+            {line?.subServices.map((s, i) => <option key={s.name} value={s.name}>{i + 1}. {s.name}{s.hint ? ` (${s.hint})` : ''}</option>)}
           </select>
         </Field>
+        {sub?.highlight && <div className="note"><strong>Early-morning pickup</strong><p>Pre-08:00 departures are handled by our After-Hours Transport &amp; Emergency Desk (T&amp;Cs apply). Choose Home / Gate pickup below.</p></div>}
+        {sub?.boarding && town?.boardingMin != null && town?.boardingMax != null && (
+          <div className="note"><strong>Boarding house rates in {town.name}</strong><p>Typically {money(town.boardingMin)} – {money(town.boardingMax)} per month.</p></div>
+        )}
+        {line?.fields.map((d) => <DynamicField key={d.key} def={d} value={details[d.key]} onChange={(v) => setDetails({ ...details, [d.key]: v })} error={errors[`details.${d.key}`]} />)}
         <Field label="Describe what you need *" error={errors.description}>
-          <textarea rows={3} value={f.description} onChange={set('description')} placeholder="e.g. Kitchen tap is leaking, a seat to Lusaka on Friday, house help three days a week" />
-        </Field>
-        <Field label="When do you need it? *" error={errors.when}>
-          <select value={f.when} onChange={set('when')}>
-            <option value="">Choose…</option>
-            {meta.when.map((w) => <option key={w}>{w}</option>)}
-          </select>
-        </Field>
-        <Field label="Budget (optional)" hint="You agree the final price directly with the provider.">
-          <select value={f.budget} onChange={set('budget')}>
-            <option value="">Prefer not to say</option>
-            {meta.budgets.map((b) => <option key={b}>{b}</option>)}
-          </select>
+          <textarea rows={4} value={f.description} onChange={set('description')} placeholder={line?.placeholder || 'Tell us what you need, where, and any details that help.'} />
         </Field>
       </Section>
 
-      <Section title="Where?">
-        <Field label="City / town *" error={errors.city}>
-          <select value={f.city} onChange={(e) => { set('city')(e); saveCity(e.target.value); }}>
-            <option value="">Choose your city…</option>
-            {meta.cities.map((x) => <option key={x}>{x}</option>)}
+      <Section title="2. Location & timing">
+        <Field label="Town / City *" error={errors.city}>
+          <select value={f.city} onChange={set('city')}>
+            <option value="">Choose your town…</option>
+            {meta.towns.map((t) => <option key={t._id} value={t.name}>{t.name}</option>)}
           </select>
         </Field>
-        <Field label="Area / neighbourhood *" error={errors.area}><input value={f.area} onChange={set('area')} placeholder="e.g. Kaonga, Kabulonga, Riverside" /></Field>
-        <Field label="Exact location / landmark (optional)"><input value={f.landmark} onChange={set('landmark')} placeholder="Near the main market, House 12" /></Field>
+        {town?.status === 'coming_soon' && <p className="hint">QCZ is launching in {town.name}. Submit your request and our dispatch desk will do its best to connect you.</p>}
+        <Field label="Area / Landmark *" error={errors.area}><input value={f.area} onChange={set('area')} placeholder="e.g. Near the Main Market, House 12" /></Field>
       </Section>
 
-      <Section title="Your details">
+      <Section title="3. Your contact details">
         <Field label="Full name *" error={errors.fullName}><input value={f.fullName} onChange={set('fullName')} placeholder="Mary Phiri" /></Field>
-        <Field label="Phone (WhatsApp / Call) *" hint="We will call this number to confirm your request. Only shared with your matched provider." error={errors.phone}>
-          <input inputMode="tel" value={f.phone} onChange={set('phone')} placeholder="0976 000 000" />
-        </Field>
+        <Field label="WhatsApp / call number *" error={errors.phone}><input type="tel" inputMode="tel" value={f.phone} onChange={set('phone')} placeholder="0976 000 000" /></Field>
       </Section>
 
-      <button className="btn btn-lg" disabled={busy}>{busy ? 'Sending…' : 'Submit request'}</button>
+      <label className="check terms">
+        <input type="checkbox" checked={f.agreed} onChange={(e) => setF({ ...f, agreed: e.target.checked })} />
+        <span>I have read and agree to the Quick Connect Zambia <TermsLink>Terms &amp; Conditions</TermsLink>, including the {fee} booking fee and direct payment to the service provider.</span>
+      </label>
+      {errors.agreedToTerms && <span className="error">{errors.agreedToTerms}</span>}
+      {errors.providerId && <span className="error">{errors.providerId}</span>}
+      {errors.form && <p className="alert">{errors.form}</p>}
+      <button className="btn btn-lg" disabled={busy || !f.agreed}>{busy ? 'Opening secure payment…' : `Pay ${fee} via Mobile Money & Submit Request`}</button>
+      <p className="muted small">QCZ is a connector, not an employer. Agree prices and terms directly with the provider and take sensible precautions.</p>
     </form>
   );
 }

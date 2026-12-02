@@ -1,17 +1,36 @@
 # Quick Connect Zambia (MERN + Expo)
 
-A connector platform across five categories: artisans, domestic help, errands, transport (e.g. Mazabuka to Lusaka)
-and houses and apartments. Clients browse or request a provider; QCZ calls to confirm and connects them.
+A connector platform with six service lines: Artisans & Technicians, Domestic Workers, Errands & Delivery, Transport & Ride Sharing,
+Property & Real Estate, and Event & Equipment Hire. Clients pay a K5 booking fee and submit a request; QCZ phones them and connects them
+to a verified provider. QCZ is a connector, not an employer.
 
 - `server/` Express + MongoDB API
-- `web/` React (Vite) site: browse, request a provider, join as a provider, `#admin` dashboard
+- `web/` React (Vite) site: home, browse, request, join as a provider, provider wallet, `#admin` staff dashboard
 - `mobile/` React Native (Expo) app using the same API
 
-## Revenue model
-- **Clients** pay a once-off connection fee (`BILLING.connectionFee` in `server/src/meta.js`, currently K100), only when QCZ connects them to an active provider. No match, no charge.
-- **Providers** pay a subscription. In the admin dashboard, Providers > Subscription records a payment (plan, months, amount received) and extends the "paid until" date. Matching a provider whose subscription has lapsed asks for confirmation.
-- Admin Requests > Match connects a client to a provider and marks the connection fee as due; "Mark paid" records the payment. All payments appear in the provider's ledger and the dashboard totals.
-- Clients never see provider phone numbers on the public site. Contact details are shared by QCZ after matching.
+## Money model (Phase 1 spec)
+- **Clients** pay a K5 booking fee (`BILLING.bookingFee` in `server/src/meta.js`) by Mobile Money (Flutterwave) **before** the request is submitted, and must tick the Terms & Conditions box. If QCZ cannot match the request, staff press "No provider found" and the K5 becomes **credit** on that phone number, used automatically on the next request.
+- **Providers** have a prepaid **wallet** (kwacha) and optional **bundle leads**. Each confirmed lead costs the line's lead price (per seat or per worker for some lines); bundle leads are used first, then wallet money. Nothing expires. At K0 the provider is paused automatically and cannot be matched.
+- Providers top up on the **Provider wallet** page (`#wallet`) or staff add money and leads in the dashboard.
+- Staff can match, unmatch (lead refunded) and mark a request unmatched (K5 credit issued).
+- Clients never see provider phone numbers on the public site.
+
+## Service lines, towns and rates are data
+Stored in MongoDB and edited in the staff dashboard (**Service lines & rates** and **Towns** tabs): lead prices, wallet minimums, bundles, sub-services (add / rename / hide), new service lines, town status (Active or Coming Soon) and boarding-house Min–Max rates. Defaults are in `server/src/data/serviceLines.js` and are loaded on first start. `npm run seed-lines` resets lines and towns to those defaults.
+**The prices, bundles and boarding ranges in the defaults are placeholders. Check them with the client.**
+
+## Provider verification (KYC)
+Applicants upload NRC front and back, a selfie holding the NRC, proof of skill or assets (up to 3), a Mobile Money number and network, a local guarantor, and accept the 3-Strike policy. Photos are shrunk in the app and stored in MongoDB (collection `kycfiles`), visible only to staff in **Providers > Review / wallet**. New providers start as `pending`; staff set them `verified`.
+3-Strike policy (staff buttons): 1 warning, 2 = 7-day suspension, 3 = delisted and wallet forfeited.
+
+## Hours and queue
+Weekly rest: Fri 14:00 to Sat 18:00 (Africa/Lusaka). Requests in that window are queued and the site shows a banner. Standard hours Sun–Thu 08:00–17:00, Fri 08:00–14:00. A request still unmatched 20 minutes into working time is flagged red in the dashboard and an alert is sent.
+
+## Alerts (optional)
+New requests and 20-minute overdue requests alert staff at `ALERT_PHONE` (default 260976392848) and `ALERT_EMAIL`:
+- Email: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `ALERT_EMAIL`, `MAIL_FROM`.
+- WhatsApp (Meta Cloud API): `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, and an approved template via `WHATSAPP_TEMPLATE` / `WHATSAPP_LANG` (WhatsApp only allows free-text messages inside a 24-hour window).
+Without these the dashboard shows a notice and the overdue box still works.
 
 ## Run
 ```bash
@@ -19,35 +38,14 @@ cd server && cp .env.example .env   # set MONGO_URI, JWT_SECRET, ADMIN_PASSWORD
 npm install && npm run dev
 npm run seed                          # optional demo data; `npm run seed -- --clear` removes it
 
-cd web && npm install && npm run dev  # admin at http://localhost:5173/#admin
-
-cd mobile && npm install              # set API_URL in mobile/api.js, then:
-npx expo start
+cd web && npm install && npm run dev  # staff dashboard at http://localhost:5173/#admin
+cd mobile && npm install              # set API_URL in mobile/api.js, then: npx expo start
 ```
-
-Categories and services live in `server/src/meta.js`; the apps read them from `/api/meta`.
-
-## Provider tiers
-
-Tiers live in `server/src/meta.js` (`TIERS`): Basic, Standard, Premium. **The prices (K100 / K250 / K500 a month) and perks are placeholders. Edit them there and redeploy.** Tiers affect:
-- Browse ordering (Premium first, then Standard, then Basic, then by experience) and a badge on the card. Only providers with an active subscription get a badge or boost.
-- Admin: the Match list shows providers by tier, so Premium providers get first pick of new leads.
+Put the company logo at `web/public/logo.png` (a "Q" badge shows until you do).
 
 ## Online payments (Flutterwave)
-
-Clients pay the K100 connection fee and providers pay subscriptions through Flutterwave hosted checkout (mobile money and cards, ZMW). Manual recording in the admin dashboard still works.
-
-Setup:
-1. Flutterwave dashboard → Settings → API: copy the **Secret key** into Render as `FLW_SECRET_KEY`. Use test keys first.
-2. Settings → Webhooks: set the URL to `https://<your-service>.onrender.com/api/pay/webhook` and a **Secret hash** (any long random string). Put the same string in Render as `FLW_SECRET_HASH`.
-3. Render env: `WEB_URL=https://qczambia.web.app` (no trailing slash) and `PAYMENT_EMAIL` (a QCZ inbox used when a payer gives no email).
-4. Make sure mobile money for Zambia is enabled on your Flutterwave account (it may need approval).
-
-How it works: the server creates a payment link; the customer pays; Flutterwave redirects to `/pay-result` on the web app, which asks the server to verify with Flutterwave. The webhook does the same if the customer closes the page. A payment is applied once only (checked by amount, currency and reference). Providers pay from the **Plans** page; admin can create links for a provider or a matched client and send them over WhatsApp.
-
-## Cities
-
-Providers and client requests each have a **city** (plus a free-text area or neighbourhood). The list is `CITIES` in `server/src/meta.js`; add or remove names there and redeploy.
-- Browse has a city filter (remembered on the visitor's device). The request form pre-selects the city of the provider the client clicked.
-- Admin has a city filter, and the Match list only offers providers in the client's city. Transport requests are exempt (Mazabuka to Lusaka trips cross cities). The server warns on a city mismatch and lets you override.
-- Existing data: run `npm run migrate-city` once in `server`. It reads the city from the area text (for example "Kaonga, Mazabuka") and lists anything it cannot work out. Those rows show a "Set city…" dropdown in admin.
+1. Flutterwave dashboard > Settings > API: put the **Secret key** in `FLW_SECRET_KEY` (test keys first).
+2. Render env: `WEB_URL=https://qczambia.web.app` (no trailing slash) and `PAYMENT_EMAIL` (a QCZ inbox). All three are needed for payments to turn on.
+3. Optional webhook: URL `https://<service>.onrender.com/api/pay/webhook`, same secret hash in `FLW_SECRET_HASH`. Payments also confirm through the `/pay-result` redirect, so the webhook is only a back-up.
+4. Mobile money for Zambia must be enabled on the Flutterwave account.
+Until payments are on, requests are refused unless you set `ALLOW_UNPAID_REQUESTS=true` (testing only). Unpaid requests older than 24 hours are purged automatically.

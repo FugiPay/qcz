@@ -245,3 +245,50 @@ td .btn-sm { margin-top: 0; }
 @media (max-width: 560px) { .row-card { grid-template-columns: 1fr; gap: 10px; } .stat-groups .stats { grid-template-columns: 1fr 1fr 1fr; } .stat-groups .stat { padding: 10px; } .admin-panel { padding: 12px; } }
 .row-card .req-artisan { font-size: .82rem; font-weight: 600; color: var(--brand); }
 .admin-head .btn-light { background: #fff; color: var(--brand); border: 1px solid var(--line); }
+
+/* ===== Phase 1 spec additions ===== */
+.town-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.queue-banner { background: #fff4d6; border-bottom: 1px solid #f0d58a; color: #6b4a00; padding: 10px 0; font-size: .92rem; text-align: center; }
+.fee-note { background: #ffffff1f; border: 1px solid #ffffff33; border-radius: 10px; padding: 10px 14px; margin: 14px 0 0; font-size: .92rem; max-width: 620px; }
+.logo-img { height: 44px; width: auto; border-radius: 6px; }
+.terms-modal { max-width: 720px; }
+.terms-body { max-height: 60vh; overflow: auto; padding-right: 8px; font-size: .92rem; }
+.terms-body h4 { margin: 14px 0 4px; }
+.terms { display: grid; gap: 10px; margin: 16px 0; padding: 14px; background: var(--brand-l); border-radius: 10px; }
+.check { display: flex; gap: 10px; align-items: flex-start; font-weight: 500; }
+.check input { width: auto; margin-top: 4px; flex: none; }
+.checks { display: grid; gap: 6px; }
+.note { background: var(--brand-l); border: 1px solid #cfe3ea; border-radius: 10px; padding: 12px 14px; margin: 12px 0; font-size: .92rem; }
+.note.fee { background: #fff4d6; border-color: #f0d58a; }
+.note ol { margin: 6px 0 0 18px; padding: 0; }
+.hint { color: var(--muted); font-size: .82rem; }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: center; }
+.row3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 8px 0; }
+.row4 { display: grid; grid-template-columns: 2fr 1fr 1fr auto; gap: 10px; align-items: center; margin: 8px 0; }
+.photos { display: flex; gap: 10px; flex-wrap: wrap; }
+.photo { position: relative; width: 110px; height: 110px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: #fff; }
+.photo img { width: 100%; height: 100%; object-fit: cover; }
+.photo button { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border: 0; border-radius: 50%; background: rgba(0,0,0,.65); color: #fff; cursor: pointer; line-height: 1; }
+.photo.add { display: grid; place-items: center; align-content: center; border-style: dashed; cursor: pointer; color: var(--brand); text-align: center; }
+.photo.add span { font-size: 1.6rem; line-height: 1; }
+.kyc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.kyc-compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 8px 0 14px; }
+.kyc-compare b { display: block; margin-bottom: 4px; }
+.kyc-img img { width: 100%; max-height: 260px; object-fit: contain; border: 1px solid var(--line); border-radius: 8px; background: #fafafa; }
+.modal.wide { max-width: 860px; }
+.plans { display: grid; gap: 8px; margin: 14px 0; }
+.plan { display: flex; justify-content: space-between; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+.row-card.overdue { border-color: var(--bad); box-shadow: 0 0 0 2px #b4231822; }
+.stat.hot { border-left-color: var(--bad); } .stat.hot .stat-n { color: var(--bad); }
+.stats.four { grid-template-columns: repeat(4, 1fr); }
+.lines-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); }
+.line-card label { display: grid; gap: 4px; font-weight: 600; font-size: .85rem; }
+.subs { padding-left: 20px; } .subs li { display: flex; gap: 10px; align-items: baseline; } .subs .off { text-decoration: line-through; color: var(--muted); }
+.town-row { display: grid; grid-template-columns: 1.2fr 1fr 1fr 1fr; gap: 10px; align-items: end; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.town-row label { display: grid; gap: 2px; font-size: .8rem; font-weight: 600; }
+.btn-wa { background: #1fa855; }
+@media (max-width: 720px) { .row2, .row3, .kyc-grid, .stats.four, .town-row { grid-template-columns: 1fr 1fr; } .row4 { grid-template-columns: 1fr 1fr; } }
+.footer .link-btn { color: #fff; font-size: inherit; padding: 0; }
+.check .link-btn { font-size: inherit; padding: 0; }
+.modal h4 { margin: 18px 0 6px; }
+.modal .btn-sm { margin-top: 6px; }

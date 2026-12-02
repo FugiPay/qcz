@@ -50,3 +50,29 @@ export const s = StyleSheet.create({
   check: { flexDirection: 'row', alignItems: 'flex-start', paddingVertical: 6 },
   box: { fontSize: 20, marginRight: 8 },
 });
+
+// Terms & Conditions pop-up, loaded from the server so the text always matches the web app
+import { Modal, ScrollView, ActivityIndicator } from 'react-native';
+import { api } from './api';
+
+export function TermsModal({ visible, onClose }) {
+  const [t, setT] = React.useState(null);
+  React.useEffect(() => { if (visible && !t) api.terms().then(setT).catch(() => setT({ title: 'Terms & Conditions', sections: [], error: true })); }, [visible]);
+  return (
+    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+      <View style={{ flex: 1, padding: 16, paddingTop: 48, backgroundColor: '#fff' }}>
+        <Text style={{ fontSize: 20, fontWeight: '800' }}>{t?.title || 'Terms & Conditions'}</Text>
+        {t?.subtitle ? <Text style={{ color: '#5b6b73', marginBottom: 8 }}>{t.subtitle}</Text> : null}
+        <ScrollView style={{ flex: 1, marginVertical: 8 }}>
+          {!t ? <ActivityIndicator color={colors.brand} /> : t.error ? <Text>Could not load the terms. Check your connection.</Text> : (t.sections || []).map((sec, i) => (
+            <View key={i} style={{ marginBottom: 12 }}>
+              <Text style={{ fontWeight: '700', marginBottom: 4 }}>{sec.h}</Text>
+              <Text>{sec.p}</Text>
+            </View>
+          ))}
+        </ScrollView>
+        <Button title="Close" onPress={onClose} />
+      </View>
+    </Modal>
+  );
+}

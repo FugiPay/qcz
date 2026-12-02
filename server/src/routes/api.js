@@ -7,21 +7,31 @@ import Provider from '../models/Provider.js';
 import Request from '../models/Request.js';
 import Payment from '../models/Payment.js';
 import Transaction from '../models/Transaction.js';
-import { startSubscriptionPayment, startConnectionPayment, settle } from '../services/payments.js';
-import {
-  CATEGORIES, CATEGORY_IDS, SERVICES_BY_CATEGORY, ALL_SERVICES, categoryOf,
-  WHEN, BUDGETS, STATUSES, PROVIDER_STATUSES, TIERS, TIER_IDS, CITIES, tierRank, SUBSCRIPTION_MONTHS, BILLING,
-} from '../meta.js';
+import ServiceLine from '../models/ServiceLine.js';
+import Town from '../models/Town.js';
+import ClientCredit from '../models/ClientCredit.js';
+import KycFile from '../models/KycFile.js';
+import { BILLING, STATUSES, PROVIDER_STATUSES, MOMO_NETWORKS, KYC_SLOTS, TOWN_STATUSES, SLA_MINUTES } from '../meta.js';
+import { TERMS } from '../terms.js';
+import { slaStart } from '../hours.js';
+import { getLines, getTowns, townNames, publicLine, leadCost, walletMinFor, findSub } from '../services/lines.js';
+import { chargeLead, refundLead, adjustWallet, canAfford, isAvailable } from '../services/billing.js';
+import { startBookingPayment, startTopupPayment, startPlanPayment, settle, paymentsReady } from '../services/payments.js';
+import { announceRequest, alertsConfigured } from '../services/notify.js';
 
 const router = Router();
 const submitLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 20 });
 const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10 });
+const payLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 15 });
+const verifyLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 60 });
 
 const clean = (p) => String(p || '').replace(/\s|-/g, '');
 const phoneOk = (p) => /^(\+?260|0)\d{9}$/.test(clean(p));
+const last9 = (p) => clean(p).slice(-9);
 const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const validId = (id) => mongoose.isValidObjectId(id);
-const subscriptionActive = (p) => !!p.paidUntil && p.paidUntil > new Date();
+const str = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+const httpError = (status, message, code) => Object.assign(new Error(message), { status, code });
 
 function auth(req, res, next) {
   try {
@@ -32,226 +42,207 @@ function auth(req, res, next) {
   }
 }
 
-const populateRequest = (q) => q.populate('requestedProvider matchedProvider', 'fullName businessName phone paidUntil plan');
+const populateRequest = (q) => q.populate('requestedProvider matchedProvider', 'fullName businessName phone walletBalance bundleLeads');
 
-router.get('/meta', (_req, res) =>
-  res.json({ categories: CATEGORIES, when: WHEN, budgets: BUDGETS, statuses: STATUSES, providerStatuses: PROVIDER_STATUSES, cities: CITIES, tiers: TIERS, months: SUBSCRIPTION_MONTHS, billing: BILLING })
-);
+// ---------------------------------------------------------------- public: settings, terms
+router.get('/meta', async (_req, res) => {
+  const [lines, towns] = await Promise.all([getLines(), getTowns()]);
+  res.json({
+    categories: lines.map(publicLine), towns, statuses: STATUSES.filter((s) => s !== 'awaiting_payment'), providerStatuses: PROVIDER_STATUSES,
+    momoNetworks: MOMO_NETWORKS, billing: BILLING, slaMinutes: SLA_MINUTES,
+    paymentsReady: paymentsReady(), alertsConfigured: alertsConfigured(),
+  });
+});
+router.get('/terms', (_req, res) => res.json(TERMS));
 
-// ---- Public directory: verified providers only. No phone numbers or NRC: clients are connected through QCZ. ----
+// ---------------------------------------------------------------- public: directory (verified and active providers; no phone numbers)
 router.get('/providers', async (req, res) => {
-  const filter = { status: 'verified' };
-  if (CATEGORY_IDS.includes(req.query.category)) filter.category = req.query.category;
-  if (ALL_SERVICES.includes(req.query.service)) filter.services = req.query.service;
-  if (CITIES.includes(req.query.city)) filter.city = req.query.city;
+  const filter = { status: 'verified', active: { $ne: false }, $or: [{ suspendedUntil: { $exists: false } }, { suspendedUntil: null }, { suspendedUntil: { $lt: new Date() } }] };
+  const and = [];
+  if (req.query.category) filter.category = String(req.query.category);
+  if (req.query.service) filter.services = String(req.query.service);
+  if (req.query.city) filter.city = String(req.query.city);
   const q = String(req.query.q || '').trim().slice(0, 60);
-  if (q) {
-    const re = new RegExp(esc(q), 'i');
-    filter.$or = [{ fullName: re }, { businessName: re }, { city: re }, { area: re }, { details: re }];
-  }
-  const list = await Provider.find(filter)
-    .select('fullName businessName category services city area details experienceYears plan paidUntil')
-    .limit(300)
-    .lean();
-  const now = new Date();
-  // Higher tiers (with an active subscription) rank first. The paid-until date itself is never exposed.
-  const out = list.map(({ _id, plan, paidUntil, ...p }) => ({ id: _id, ...p, tier: paidUntil && paidUntil > now ? plan : undefined }));
-  out.sort((a, b) => tierRank(b.tier) - tierRank(a.tier) || (b.experienceYears || 0) - (a.experienceYears || 0));
-  res.json(out);
+  if (q) { const re = new RegExp(esc(q), 'i'); and.push({ $or: [{ fullName: re }, { businessName: re }, { city: re }, { area: re }, { details: re }] }); }
+  if (and.length) filter.$and = and;
+  const list = await Provider.find(filter).select('fullName businessName category services city area details experienceYears').sort('-experienceYears').limit(300).lean();
+  res.json(list.map(({ _id, ...p }) => ({ id: _id, ...p })));
 });
 
-// ---- Client asks to be connected ----
+// ---------------------------------------------------------------- public: client request (K5 booking fee, paid before submission)
+function checkDetails(line, input = {}) {
+  const errors = {}; const details = {}; let quantity = 1;
+  for (const f of line.fields || []) {
+    let v = input[f.key];
+    v = typeof v === 'number' ? String(v) : str(v, 200);
+    if (!v) { if (f.required) errors[f.key] = `${f.label}: required`; continue; }
+    if (f.type === 'select' && !f.options.includes(v)) errors[f.key] = `${f.label}: choose one of the options`;
+    else if (f.type === 'number' && !(Number(v) >= (f.min ?? 0) && Number(v) <= (f.max ?? 1e6))) errors[f.key] = `${f.label}: enter a number${f.max ? ` up to ${f.max}` : ''}`;
+    else if (f.type === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(v)) errors[f.key] = `${f.label}: use the date picker`;
+    else if (f.type === 'datetime' && !/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}$/.test(v)) errors[f.key] = `${f.label}: enter date and time`;
+    else { details[f.key] = v; if (f.quantity) quantity = Math.min(50, Math.max(1, parseInt(v, 10) || 1)); }
+  }
+  return { errors, details, quantity };
+}
+
 router.post('/requests', submitLimiter, async (req, res) => {
   const b = req.body || {};
   const errors = {};
+  const [lines, towns] = await Promise.all([getLines(), townNames()]);
+  const line = lines.find((l) => l.key === b.category);
+  if (!line) errors.category = 'Choose a service category';
+  else if (!findSub(line, b.service)) errors.service = 'Choose a specific service';
   if (!b.fullName?.trim()) errors.fullName = 'Enter your full name';
   if (!phoneOk(b.phone)) errors.phone = 'Enter a valid Zambian phone number, e.g. 0976392848';
-  if (!CITIES.includes(b.city)) errors.city = 'Choose your city or town';
-  if (!b.area?.trim()) errors.area = 'Enter your area or neighbourhood';
-  if (!ALL_SERVICES.includes(b.service)) errors.service = 'Choose a service';
+  if (!towns.includes(b.city)) errors.city = 'Choose your town or city';
+  if (!b.area?.trim()) errors.area = 'Enter your area or landmark';
   if (!b.description?.trim()) errors.description = 'Describe what you need in a few words';
-  if (!WHEN.includes(b.when)) errors.when = 'Tell us when you need it';
-  if (b.budget && !BUDGETS.includes(b.budget)) errors.budget = 'Invalid budget';
+  if (b.agreedToTerms !== true) errors.agreedToTerms = 'Please tick the box to accept the Terms & Conditions';
+  let d = { details: {}, quantity: 1 };
+  if (line) { d = checkDetails(line, b.details); Object.assign(errors, Object.fromEntries(Object.entries(d.errors).map(([k, v]) => [`details.${k}`, v]))); }
   let requestedProvider;
-  if (b.providerId) {
-    const prov = validId(b.providerId) && (await Provider.findOne({ _id: b.providerId, status: 'verified' }).select('services'));
-    if (!prov) errors.providerId = 'That provider is no longer available. Please choose another or continue without one.';
+  if (b.providerId && line) {
+    const prov = validId(b.providerId) && (await Provider.findById(b.providerId));
+    if (!prov || !isAvailable(prov)) errors.providerId = 'That provider is no longer available. Please continue without choosing one.';
     else if (!prov.services.includes(b.service)) errors.service = 'This provider does not offer that service';
     else requestedProvider = prov._id;
   }
   if (Object.keys(errors).length) return res.status(400).json({ errors });
+
+  const fee = BILLING.bookingFee;
+  const credit = await ClientCredit.findOneAndUpdate({ phone: last9(b.phone), balance: { $gte: fee } }, { $inc: { balance: -fee } });
+  const unpaidOk = process.env.ALLOW_UNPAID_REQUESTS === 'true';
+  if (!credit && !paymentsReady() && !unpaidOk) return res.status(503).json({ error: 'Online payment is not available yet. Please call or WhatsApp 0976 392 848 to place your request.' });
+
   const doc = await Request.create({
-    requestedProvider, category: categoryOf(b.service),
-    fullName: b.fullName, phone: clean(b.phone), city: b.city, area: b.area, landmark: b.landmark,
-    service: b.service, description: b.description, when: b.when, budget: b.budget || undefined,
+    requestedProvider, category: line.key, fullName: b.fullName, phone: clean(b.phone), city: b.city, area: b.area, landmark: str(b.landmark),
+    service: b.service, description: b.description, details: d.details, quantity: d.quantity, bookingFee: fee,
+    status: credit || !paymentsReady() ? 'new' : 'awaiting_payment', bookingStatus: credit ? 'credit' : paymentsReady() ? 'pending' : 'unpaid',
   });
-  res.status(201).json({ id: doc._id, message: 'Request received. We will call you to confirm and connect you within 30 minutes during working hours.' });
+  if (credit) {
+    await Payment.create({ kind: 'credit_used', amount: fee, request: doc._id, note: 'K5 credit applied to a new request' });
+    announceRequest(doc);
+    return res.status(201).json({ id: doc._id, status: 'new', message: 'Request received. Your K5 credit was used. We will call you to confirm and connect you.' });
+  }
+  if (!paymentsReady()) { announceRequest(doc); return res.status(201).json({ id: doc._id, status: 'new', message: 'Request received. We will call you to confirm and connect you.' }); }
+  const { link } = await startBookingPayment(doc);
+  res.status(201).json({ id: doc._id, status: 'awaiting_payment', payUrl: link, message: 'Pay the K5 booking fee to submit your request.' });
 });
 
-// ---- Provider joins ----
-router.post('/providers', submitLimiter, async (req, res) => {
-  const b = req.body || {};
+// The mobile app polls this after sending the client to pay
+router.get('/requests/:id/status', verifyLimiter, async (req, res) => {
+  const r = validId(req.params.id) && (await Request.findById(req.params.id).select('status bookingStatus'));
+  if (!r) return res.status(404).json({ error: 'Not found' });
+  res.json({ status: r.status === 'awaiting_payment' ? 'awaiting_payment' : 'submitted' });
+});
+
+// ---------------------------------------------------------------- public: provider joins (KYC)
+const MAX_IMG = 1.5e6;
+function parseImage(dataUrl) {
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(typeof dataUrl === 'string' ? dataUrl : '');
+  if (!m) return null;
+  const data = Buffer.from(m[2], 'base64');
+  return data.length >= 500 && data.length <= MAX_IMG ? { contentType: m[1], data } : null;
+}
+
+async function checkProvider(b, { admin = false } = {}) {
   const errors = {};
-  if (!b.fullName?.trim()) errors.fullName = 'Enter your full name';
-  if (!CATEGORY_IDS.includes(b.category)) errors.category = 'Choose a category';
-  const allowed = SERVICES_BY_CATEGORY[b.category] || [];
+  const [lines, towns] = await Promise.all([getLines(true), townNames()]);
+  const line = lines.find((l) => l.key === b.category);
+  if (!b.fullName?.trim()) errors.fullName = 'Enter the full name as it appears on the NRC';
+  if (!line) errors.category = 'Choose a service category';
+  const allowed = line ? line.subServices.map((s) => s.name) : [];
   if (!Array.isArray(b.services) || !b.services.length || !b.services.every((s) => allowed.includes(s))) errors.services = 'Choose at least one service';
-  if (!b.nrc?.trim()) errors.nrc = 'NRC number is required for verification';
   if (!phoneOk(b.phone)) errors.phone = 'Enter a valid WhatsApp number';
   if (b.altPhone && !phoneOk(b.altPhone)) errors.altPhone = 'Invalid phone number';
-  if (!CITIES.includes(b.city)) errors.city = 'Choose the city or town you are based in';
+  if (!towns.includes(b.city)) errors.city = 'Choose the town you are based in';
   if (!b.area?.trim()) errors.area = 'Tell us your area or neighbourhood';
-  if (b.agreedToTerms !== true) errors.agreedToTerms = 'You must accept that QCZ is a connector, not an employer';
-  if (Object.keys(errors).length) return res.status(400).json({ errors });
-  const doc = await Provider.create({
-    fullName: b.fullName, businessName: b.businessName, category: b.category, nrc: b.nrc, phone: clean(b.phone),
-    altPhone: b.altPhone ? clean(b.altPhone) : undefined, city: b.city, area: b.area, services: b.services, details: b.details,
-    experienceYears: b.experienceYears ? Number(b.experienceYears) : undefined, momoNumber: b.momoNumber, agreedToTerms: true,
-  });
-  res.status(201).json({ id: doc._id, message: 'Thanks for joining. We will contact you to verify your details.' });
-});
-
-// ---- Admin ----
-router.post('/admin/login', loginLimiter, (req, res) => {
-  if (!process.env.ADMIN_PASSWORD || req.body?.password !== process.env.ADMIN_PASSWORD) return res.status(401).json({ error: 'Wrong password' });
-  res.json({ token: jwt.sign({ role: 'admin' }, process.env.JWT_SECRET, { expiresIn: '12h' }) });
-});
-
-router.get('/admin/requests', auth, async (_req, res) => res.json(await populateRequest(Request.find().sort('-createdAt').limit(1000))));
-router.get('/admin/providers', auth, async (_req, res) => res.json(await Provider.find().select('+nrc').sort('-createdAt').limit(1000)));
-
-router.get('/admin/summary', auth, async (_req, res) => {
-  const sum = async (match) => (await Payment.aggregate([{ $match: match }, { $group: { _id: null, t: { $sum: '$amount' } } }]))[0]?.t || 0;
-  const [connectionFees, subscriptions, feesDue, activeSubscriptions] = await Promise.all([
-    sum({ kind: 'connection' }),
-    sum({ kind: 'subscription' }),
-    Request.aggregate([{ $match: { feeStatus: 'due' } }, { $group: { _id: null, t: { $sum: '$connectionFee' } } }]).then((r) => r[0]?.t || 0),
-    Provider.countDocuments({ paidUntil: { $gt: new Date() } }),
-  ]);
-  res.json({ connectionFees, subscriptions, feesDue, activeSubscriptions });
-});
-
-router.patch('/admin/requests/:id', auth, async (req, res) => {
-  const upd = {};
-  if (STATUSES.includes(req.body.status)) {
-    if (req.body.status === 'matched') return res.status(400).json({ error: 'Use the Match action to connect a provider' });
-    upd.status = req.body.status;
+  if (!admin || b.momoNumber) {
+    if (!phoneOk(b.momoNumber)) errors.momoNumber = 'Enter your registered Mobile Money number';
+    if (!MOMO_NETWORKS.includes(b.momoNetwork)) errors.momoNetwork = 'Choose MTN, Airtel or Zamtel';
   }
-  if (typeof req.body.notes === 'string') upd.notes = req.body.notes.slice(0, 1000);
-  if (CITIES.includes(req.body.city)) upd.city = req.body.city;
-  const doc = validId(req.params.id) && (await populateRequest(Request.findOneAndUpdate({ _id: req.params.id, status: { $ne: 'matched' } }, upd, { new: true })));
-  doc ? res.json(doc) : res.status(404).json({ error: 'Not found, or already matched. Unmatch it first to change the status.' });
+  if (!admin) {
+    if (!b.guarantorName?.trim()) errors.guarantorName = 'Enter a local guarantor name';
+    if (!phoneOk(b.guarantorPhone)) errors.guarantorPhone = 'Enter a valid guarantor phone number';
+    if (b.acceptedStrikePolicy !== true) errors.acceptedStrikePolicy = 'You must accept the 3-Strike Accountability Policy';
+    if (b.agreedToTerms !== true) errors.agreedToTerms = 'You must accept the Terms & Conditions';
+    const k = b.kyc || {};
+    if (!parseImage(k.nrcFront)) errors.nrcFront = 'Upload a clear photo of the NRC front (JPG or PNG)';
+    if (!parseImage(k.nrcBack)) errors.nrcBack = 'Upload a clear photo of the NRC back (JPG or PNG)';
+    if (!parseImage(k.selfie)) errors.selfie = 'Upload a selfie holding your NRC next to your face';
+    if (!Array.isArray(k.proof) || !k.proof.length || k.proof.length > 3 || !k.proof.every(parseImage)) errors.proof = 'Upload 1 to 3 photos of your trade certificate, licence or equipment/property proof';
+  }
+  return { errors, line };
+}
+
+const providerFields = (b) => ({
+  fullName: b.fullName, businessName: str(b.businessName, 100), category: b.category, nrc: str(b.nrc, 20) || undefined, phone: clean(b.phone),
+  altPhone: b.altPhone ? clean(b.altPhone) : undefined, city: b.city, area: b.area, services: b.services, details: str(b.details, 400),
+  experienceYears: b.experienceYears ? Number(b.experienceYears) : undefined, momoNumber: b.momoNumber ? clean(b.momoNumber) : undefined, momoNetwork: b.momoNetwork || undefined,
+  guarantorName: str(b.guarantorName, 100), guarantorPhone: b.guarantorPhone ? clean(b.guarantorPhone) : undefined,
 });
 
-// Connect a client to a provider. The client then owes the connection fee.
-router.post('/admin/requests/:id/match', auth, async (req, res) => {
-  const { providerId, override } = req.body || {};
-  if (!validId(req.params.id) || !validId(providerId)) return res.status(400).json({ error: 'Invalid request or provider' });
-  const r = await Request.findById(req.params.id);
-  if (!r) return res.status(404).json({ error: 'Request not found' });
-  if (r.status === 'matched') return res.status(400).json({ error: 'Already matched. Unmatch first.' });
-  const p = await Provider.findOne({ _id: providerId, status: 'verified' });
-  if (!p) return res.status(400).json({ error: 'Choose a verified provider' });
-  if (!p.services.includes(r.service)) return res.status(400).json({ error: 'That provider does not offer this service' });
-  if (r.category !== 'transport' && r.city && p.city && r.city !== p.city && !override)
-    return res.status(409).json({ code: 'CITY_MISMATCH', error: `${p.businessName || p.fullName} is in ${p.city} but the client is in ${r.city}.` });
-  if (!subscriptionActive(p) && !override)
-    return res.status(409).json({ code: 'SUBSCRIPTION_INACTIVE', error: `${p.businessName || p.fullName} has no active subscription.` });
-  r.set({ status: 'matched', matchedProvider: p._id, connectionFee: BILLING.connectionFee, feeStatus: 'due' });
-  await r.save();
-  res.json(await populateRequest(Request.findById(r._id)));
+async function saveKyc(providerId, kyc = {}) {
+  const items = [['nrcFront', kyc.nrcFront], ['nrcBack', kyc.nrcBack], ['selfie', kyc.selfie], ...(Array.isArray(kyc.proof) ? kyc.proof.map((p) => ['proof', p]) : [])];
+  for (const [slot, url] of items) {
+    const img = parseImage(url);
+    if (!img) continue;
+    if (slot !== 'proof') await KycFile.deleteMany({ provider: providerId, slot });
+    await KycFile.create({ provider: providerId, slot, ...img });
+  }
+}
+
+router.post('/providers', submitLimiter, async (req, res) => {
+  const b = req.body || {};
+  const { errors } = await checkProvider(b);
+  if (Object.keys(errors).length) return res.status(400).json({ errors });
+  const doc = await Provider.create({ ...providerFields(b), agreedToTerms: true, acceptedStrikePolicy: true });
+  await saveKyc(doc._id, b.kyc);
+  res.status(201).json({ id: doc._id, message: 'Thanks for joining. Our verification team will check your documents and call you.' });
 });
 
-router.post('/admin/requests/:id/unmatch', auth, async (req, res) => {
-  const r = validId(req.params.id) && (await Request.findById(req.params.id));
-  if (!r || r.status !== 'matched') return res.status(400).json({ error: 'This request is not matched' });
-  if (r.feeStatus === 'paid') return res.status(400).json({ error: 'The connection fee has already been paid. Close the request instead.' });
-  r.set({ status: 'contacted', matchedProvider: undefined, connectionFee: 0, feeStatus: 'none' });
-  await r.save();
-  res.json(await populateRequest(Request.findById(r._id)));
-});
-
-router.post('/admin/requests/:id/fee-paid', auth, async (req, res) => {
-  const r = validId(req.params.id) && (await Request.findById(req.params.id));
-  if (!r || r.status !== 'matched' || r.feeStatus !== 'due') return res.status(400).json({ error: 'No connection fee is due on this request' });
-  const amount = Number(req.body?.amount ?? r.connectionFee);
-  if (!(amount >= 0)) return res.status(400).json({ error: 'Invalid amount' });
-  await Payment.create({ kind: 'connection', amount, request: r._id, provider: r.matchedProvider, note: String(req.body?.note || '').slice(0, 300) });
-  r.feeStatus = 'paid';
-  await r.save();
-  res.json(await populateRequest(Request.findById(r._id)));
-});
-
-router.patch('/admin/providers/:id', auth, async (req, res) => {
-  const upd = {};
-  if (PROVIDER_STATUSES.includes(req.body.status)) upd.status = req.body.status;
-  if (typeof req.body.notes === 'string') upd.notes = req.body.notes.slice(0, 1000);
-  if (CITIES.includes(req.body.city)) upd.city = req.body.city;
-  const doc = validId(req.params.id) && (await Provider.findByIdAndUpdate(req.params.id, upd, { new: true }).select('+nrc'));
-  doc ? res.json(doc) : res.status(404).json({ error: 'Not found' });
-});
-
-// Record a subscription payment: extends paidUntil by N months (from today, or from the current end date if still active).
-router.post('/admin/providers/:id/subscription', auth, async (req, res) => {
-  const { plan, months, amount, note } = req.body || {};
-  const m = Number(months);
-  const amt = Number(amount);
-  if (!TIER_IDS.includes(plan)) return res.status(400).json({ error: 'Choose a tier' });
-  if (!Number.isInteger(m) || m < 1 || m > 24) return res.status(400).json({ error: 'Months must be between 1 and 24' });
-  if (!(amt >= 0)) return res.status(400).json({ error: 'Enter the amount received' });
-  const p = validId(req.params.id) && (await Provider.findById(req.params.id));
-  if (!p) return res.status(404).json({ error: 'Not found' });
-  const start = subscriptionActive(p) ? new Date(p.paidUntil) : new Date();
-  start.setMonth(start.getMonth() + m);
-  p.set({ plan, paidUntil: start });
-  await p.save();
-  await Payment.create({ kind: 'subscription', amount: amt, provider: p._id, plan, months: m, note: String(note || '').slice(0, 300) });
-  res.json(await Provider.findById(p._id).select('+nrc'));
-});
-
-router.get('/admin/providers/:id/payments', auth, async (req, res) =>
-  res.json(validId(req.params.id) ? await Payment.find({ provider: req.params.id }).sort('-createdAt').limit(50) : [])
-);
-
-// ---- Online payments (Flutterwave) ----
-const payLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 15 });
-const verifyLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 60 });
-const last9 = (p) => clean(p).slice(-9);
-
-// A verified provider pays or renews their own subscription. They identify themselves by their registered phone number.
-router.post('/pay/subscription', payLimiter, async (req, res) => {
-  const { phone, tier, months, email } = req.body || {};
-  if (!phoneOk(phone)) return res.status(400).json({ error: 'Enter the phone number you registered with' });
-  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return res.status(400).json({ error: 'Enter a valid email or leave it blank' });
+// ---------------------------------------------------------------- provider wallet: top-up or buy a pack (identified by registered phone)
+async function providerByPhone(phone) {
+  if (!phoneOk(phone)) throw httpError(400, 'Enter the phone number you registered with');
   const re = new RegExp(`${last9(phone)}$`);
   const p = await Provider.findOne({ status: 'verified', $or: [{ phone: re }, { altPhone: re }] });
-  if (!p) return res.status(404).json({ error: 'We could not find a verified provider with that number. Check the number, or contact us if you have just joined.' });
-  const { link, amount } = await startSubscriptionPayment(p, tier, months, email);
-  res.json({ link, amount, name: p.fullName.split(' ')[0] });
+  if (!p) throw httpError(404, 'We could not find a verified provider with that number. Check the number, or call us if you have just joined.');
+  return p;
+}
+const plansFor = (line, p) => (line.plans || []).filter((pl) => pl.online !== false && (!pl.scope?.length || pl.scope.some((s) => p.services.includes(s))));
+
+router.post('/pay/wallet/lookup', payLimiter, async (req, res) => {
+  const p = await providerByPhone(req.body?.phone);
+  const line = (await getLines(true)).find((l) => l.key === p.category);
+  res.json({ name: p.fullName.split(' ')[0], line: line.name, walletMin: walletMinFor(line, p.services), plans: plansFor(line, p), leadPrice: line.leadPrice, unit: line.unit });
 });
 
-// Admin creates a link to send to a matched client (connection fee) or to a provider (subscription).
-router.post('/admin/requests/:id/pay-link', auth, async (req, res) => {
-  const r = validId(req.params.id) && (await Request.findById(req.params.id));
-  if (!r || r.status !== 'matched' || r.feeStatus !== 'due') return res.status(400).json({ error: 'No connection fee is due on this request' });
-  res.json(await startConnectionPayment(r));
-});
-router.post('/admin/providers/:id/pay-link', auth, async (req, res) => {
-  const p = validId(req.params.id) && (await Provider.findById(req.params.id));
-  if (!p) return res.status(404).json({ error: 'Not found' });
-  res.json(await startSubscriptionPayment(p, req.body?.tier, req.body?.months, req.body?.email));
+router.post('/pay/wallet', payLimiter, async (req, res) => {
+  const { phone, type, amount, planKey, email } = req.body || {};
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw httpError(400, 'Enter a valid email or leave it blank');
+  const p = await providerByPhone(phone);
+  const line = (await getLines(true)).find((l) => l.key === p.category);
+  if (type === 'plan') {
+    const plan = plansFor(line, p).find((x) => x.key === planKey);
+    if (!plan) throw httpError(400, 'Choose a plan');
+    return res.json(await startPlanPayment(p, plan, email));
+  }
+  const amt = Number(amount);
+  const min = walletMinFor(line, p.services);
+  if (!Number.isInteger(amt) || amt < min || amt > 5000) throw httpError(400, `Enter a whole amount from K${min} to K5,000`);
+  res.json(await startTopupPayment(p, amt, email));
 });
 
-// The customer lands here (via the web app) after Flutterwave redirects them back. We verify with Flutterwave, never trust the URL.
+// Flutterwave sends the customer back to the web app, which calls this to verify with Flutterwave. We never trust the URL itself.
 router.get('/pay/verify', verifyLimiter, async (req, res) => {
   const { tx_ref: txRef, transaction_id: flwId, status } = req.query;
   if (!txRef) return res.status(400).json({ error: 'Missing reference' });
   const tx = flwId && status !== 'cancelled' ? await settle(String(txRef), String(flwId)) : await Transaction.findOne({ txRef: String(txRef) });
   if (!tx) return res.status(404).json({ error: 'Unknown payment reference' });
-  res.json({ status: status === 'cancelled' && tx.status === 'pending' ? 'cancelled' : tx.status, purpose: tx.purpose, amount: tx.amount, tier: tx.tier, months: tx.months });
+  res.json({ status: status === 'cancelled' && tx.status === 'pending' ? 'cancelled' : tx.status, purpose: tx.purpose, amount: tx.amount, planName: tx.planName });
 });
 
-// Flutterwave calls this when a payment completes, even if the customer closes the page. Protected by the secret hash.
+// Optional safety net: Flutterwave calls this when a payment completes even if the customer closed the page. Needs FLW_SECRET_HASH.
 router.post('/pay/webhook', async (req, res) => {
   const secret = process.env.FLW_SECRET_HASH || '';
   const sig = String(req.get('verif-hash') || '');
@@ -263,6 +254,256 @@ router.post('/pay/webhook', async (req, res) => {
     catch (e) { if (e.status !== 404) { console.error('Webhook settle failed', e.message); return res.status(500).end(); } }
   }
   res.status(200).end();
+});
+
+// ================================================================ ADMIN
+router.post('/admin/login', loginLimiter, (req, res) => {
+  if (!process.env.ADMIN_PASSWORD || req.body?.password !== process.env.ADMIN_PASSWORD) return res.status(401).json({ error: 'Wrong password' });
+  res.json({ token: jwt.sign({ role: 'admin' }, process.env.JWT_SECRET, { expiresIn: '12h' }) });
+});
+
+router.get('/admin/requests', auth, async (_req, res) => {
+  const list = await populateRequest(Request.find({ status: { $ne: 'awaiting_payment' } }).sort('-createdAt').limit(1000)).lean();
+  const now = Date.now();
+  res.json(list.map((r) => ({ ...r, overdue: r.status === 'new' && now - slaStart(r.createdAt, r.category).getTime() > SLA_MINUTES * 60000 })));
+});
+router.get('/admin/providers', auth, async (_req, res) => res.json(await Provider.find().select('+nrc').sort('-createdAt').limit(1000)));
+
+router.get('/admin/summary', auth, async (_req, res) => {
+  const sum = async (kinds) => (await Payment.aggregate([{ $match: { kind: { $in: kinds } } }, { $group: { _id: null, t: { $sum: '$amount' } } }]))[0]?.t || 0;
+  const [bookingFees, providerTopups, walletBalances, credits] = await Promise.all([
+    sum(['booking']), sum(['topup', 'plan']),
+    Provider.aggregate([{ $group: { _id: null, t: { $sum: '$walletBalance' } } }]).then((r) => r[0]?.t || 0),
+    ClientCredit.aggregate([{ $group: { _id: null, t: { $sum: '$balance' } } }]).then((r) => r[0]?.t || 0),
+  ]);
+  res.json({ bookingFees, providerTopups, walletBalances, creditsOutstanding: credits });
+});
+
+// ---- requests
+router.patch('/admin/requests/:id', auth, async (req, res) => {
+  const upd = {};
+  if (['new', 'contacted', 'closed'].includes(req.body.status)) upd.status = req.body.status;
+  else if (req.body.status) return res.status(400).json({ error: 'Use the Match action to connect a provider' });
+  if (typeof req.body.notes === 'string') upd.notes = req.body.notes.slice(0, 1000);
+  if (typeof req.body.city === 'string' && (await townNames()).includes(req.body.city)) upd.city = req.body.city;
+  const doc = validId(req.params.id) && (await populateRequest(Request.findOneAndUpdate({ _id: req.params.id, status: { $nin: ['matched', 'awaiting_payment'] } }, upd, { new: true })));
+  doc ? res.json(doc) : res.status(404).json({ error: 'Not found, or already matched. Unmatch it first to change the status.' });
+});
+
+// Connect a client to a provider. The provider is charged one lead (bundle leads first, then wallet).
+router.post('/admin/requests/:id/match', auth, async (req, res) => {
+  const r = validId(req.params.id) && (await Request.findOne({ _id: req.params.id, status: { $in: ['new', 'contacted'] } }));
+  const p = validId(req.body?.providerId) && (await Provider.findById(req.body.providerId));
+  if (!r || !p) return res.status(404).json({ error: 'Request or provider not found, or the request is already matched' });
+  const line = (await getLines(true)).find((l) => l.key === r.category);
+  if (!isAvailable(p)) return res.status(409).json({ code: 'UNAVAILABLE', error: 'That provider is not verified and active right now (or is suspended).' });
+  if (p.category !== r.category || !p.services.includes(r.service)) return res.status(409).json({ code: 'SERVICE_MISMATCH', error: 'That provider does not offer this service.' });
+  if (r.category !== 'transport' && r.city && p.city && r.city !== p.city && !req.body?.override)
+    return res.status(409).json({ code: 'CITY_MISMATCH', error: `${p.businessName || p.fullName} is in ${p.city} but the client is in ${r.city}.` });
+  const cost = leadCost(line, r.service, r.quantity);
+  if (!canAfford(p, cost)) return res.status(409).json({ code: 'WALLET_EMPTY', error: `${p.businessName || p.fullName}'s wallet is too low for this lead (K${cost.total}). Dispatch to them is paused until they top up.` });
+  const claimed = await Request.findOneAndUpdate({ _id: r._id, status: { $in: ['new', 'contacted'] } }, { status: 'matched', matchedProvider: p._id, matchedAt: new Date() }, { new: true });
+  if (!claimed) return res.status(409).json({ error: 'Someone else just matched this request.' });
+  try {
+    claimed.leadCharge = await chargeLead(p, claimed, cost);
+    await claimed.save();
+  } catch (e) {
+    await Request.updateOne({ _id: r._id }, { status: r.status, $unset: { matchedProvider: 1, matchedAt: 1 } });
+    throw e;
+  }
+  res.json(await populateRequest(Request.findById(r._id)));
+});
+
+// Undo a match: the provider's lead is refunded
+router.post('/admin/requests/:id/unmatch', auth, async (req, res) => {
+  const r = validId(req.params.id) && (await Request.findOne({ _id: req.params.id, status: 'matched' }));
+  if (!r) return res.status(404).json({ error: 'Not found' });
+  await refundLead(r);
+  r.status = 'contacted'; r.matchedProvider = undefined; r.matchedAt = undefined; r.leadCharge = undefined;
+  await r.save();
+  res.json(await populateRequest(Request.findById(r._id)));
+});
+
+// QCZ could not match the client: close the request and keep their K5 as credit for their next request
+router.post('/admin/requests/:id/unmatched', auth, async (req, res) => {
+  const r = validId(req.params.id) && (await Request.findOne({ _id: req.params.id, status: { $in: ['new', 'contacted'] } }));
+  if (!r) return res.status(404).json({ error: 'Not found' });
+  const paid = ['paid', 'credit'].includes(r.bookingStatus) && !r.creditIssued;
+  r.status = 'closed'; r.unmatchedReason = str(req.body?.reason, 200) || 'No provider available'; r.creditIssued = paid || r.creditIssued;
+  await r.save();
+  if (paid) {
+    const fee = r.bookingFee || BILLING.bookingFee;
+    await ClientCredit.updateOne({ phone: last9(r.phone) }, { $inc: { balance: fee } }, { upsert: true });
+    await Payment.create({ kind: 'credit_issued', amount: fee, request: r._id, note: 'No match: booking fee kept as credit' });
+  }
+  res.json(await populateRequest(Request.findById(r._id)));
+});
+
+// ---- providers
+const noNrc = (id) => Provider.findById(id).select('+nrc');
+
+router.post('/admin/providers', auth, async (req, res) => {
+  const { errors } = await checkProvider(req.body || {}, { admin: true });
+  if (Object.keys(errors).length) return res.status(400).json({ errors });
+  const b = req.body;
+  const doc = await Provider.create({ ...providerFields(b), agreedToTerms: true, acceptedStrikePolicy: !!b.acceptedStrikePolicy, status: PROVIDER_STATUSES.includes(b.status) ? b.status : 'pending', notes: str(b.notes, 1000) });
+  await saveKyc(doc._id, b.kyc);
+  res.status(201).json(await noNrc(doc._id));
+});
+
+router.put('/admin/providers/:id', auth, async (req, res) => {
+  if (!validId(req.params.id)) return res.status(404).json({ error: 'Not found' });
+  const { errors } = await checkProvider(req.body || {}, { admin: true });
+  if (Object.keys(errors).length) return res.status(400).json({ errors });
+  const b = req.body;
+  const set = { ...providerFields(b), acceptedStrikePolicy: !!b.acceptedStrikePolicy };
+  const unset = {};
+  for (const k of Object.keys(set)) if (set[k] === undefined) { unset[k] = 1; delete set[k]; }
+  const doc = await Provider.findByIdAndUpdate(req.params.id, { $set: set, ...(Object.keys(unset).length ? { $unset: unset } : {}) }, { new: true }).select('+nrc');
+  if (!doc) return res.status(404).json({ error: 'Not found' });
+  await saveKyc(doc._id, b.kyc);
+  res.json(doc);
+});
+
+router.patch('/admin/providers/:id', auth, async (req, res) => {
+  const upd = {};
+  if (PROVIDER_STATUSES.includes(req.body.status)) upd.status = req.body.status;
+  if (typeof req.body.active === 'boolean') upd.active = req.body.active;
+  if (typeof req.body.notes === 'string') upd.notes = req.body.notes.slice(0, 1000);
+  if (typeof req.body.city === 'string' && (await townNames()).includes(req.body.city)) upd.city = req.body.city;
+  const doc = validId(req.params.id) && (await Provider.findByIdAndUpdate(req.params.id, upd, { new: true }).select('+nrc'));
+  doc ? res.json(doc) : res.status(404).json({ error: 'Not found' });
+});
+
+// Staff view of the uploaded ID documents (never public)
+router.get('/admin/providers/:id/kyc', auth, async (req, res) => {
+  if (!validId(req.params.id)) return res.status(404).json({ error: 'Not found' });
+  const files = await KycFile.find({ provider: req.params.id }).sort('createdAt').lean();
+  res.json(files.map((f) => ({ id: f._id, slot: f.slot, dataUrl: `data:${f.contentType};base64,${f.data.toString('base64')}` })));
+});
+router.post('/admin/providers/:id/kyc', auth, async (req, res) => {
+  if (!validId(req.params.id)) return res.status(404).json({ error: 'Not found' });
+  await saveKyc(req.params.id, req.body?.kyc);
+  res.json({ ok: true });
+});
+router.delete('/admin/kyc/:fileId', auth, async (req, res) => {
+  validId(req.params.fileId) && (await KycFile.deleteOne({ _id: req.params.fileId }));
+  res.json({ ok: true });
+});
+
+// Wallet: staff can add or remove money and leads (for example after a cash or mobile money payment)
+router.post('/admin/providers/:id/wallet', auth, async (req, res) => {
+  const money = Number(req.body?.money || 0); const leads = Number(req.body?.leads || 0);
+  if (!validId(req.params.id) || !Number.isFinite(money) || !Number.isInteger(leads) || (!money && !leads)) return res.status(400).json({ error: 'Enter an amount in kwacha and/or a number of leads' });
+  const cash = req.body?.receivedCash === true && money > 0;
+  const p = await adjustWallet(req.params.id, { money, leads, kind: cash ? 'topup' : 'adjustment', amount: cash ? money : 0, note: str(req.body?.note, 300) || (cash ? 'Payment received by QCZ staff' : 'Staff adjustment') });
+  res.json(p);
+});
+router.get('/admin/providers/:id/payments', auth, async (req, res) => res.json(validId(req.params.id) ? await Payment.find({ provider: req.params.id }).sort('-createdAt').limit(100) : []));
+
+// 3-Strike Accountability Policy: 1 warning, 2 = 7-day suspension, 3 = permanent delisting and forfeiture of wallet credit
+router.post('/admin/providers/:id/strike', auth, async (req, res) => {
+  const p = validId(req.params.id) && (await Provider.findById(req.params.id).select('+nrc'));
+  if (!p) return res.status(404).json({ error: 'Not found' });
+  const note = str(req.body?.note, 300);
+  if (req.body?.action === 'remove') {
+    if (!p.strikes) return res.status(400).json({ error: 'No strikes to remove' });
+    p.strikes -= 1; p.strikeLog.push({ at: new Date(), action: 'removed', note });
+    if (p.strikes < 2) p.suspendedUntil = undefined;
+  } else {
+    if (p.strikes >= 3) return res.status(400).json({ error: 'Already delisted' });
+    p.strikes += 1; p.strikeLog.push({ at: new Date(), action: `strike ${p.strikes}`, note });
+    if (p.strikes === 2) p.suspendedUntil = new Date(Date.now() + 7 * 864e5);
+    if (p.strikes === 3) {
+      p.status = 'delisted'; p.active = false;
+      if (p.walletBalance || p.bundleLeads) await Payment.create({ kind: 'forfeit', walletDelta: -p.walletBalance, leadsDelta: -p.bundleLeads, provider: p._id, note: 'Third strike: credit forfeited' });
+      p.walletBalance = 0; p.bundleLeads = 0;
+    }
+  }
+  await p.save();
+  res.json(p);
+});
+
+// ---- service lines, sub-services, rates
+router.get('/admin/lines', auth, async (_req, res) => res.json(await getLines(true)));
+
+router.post('/admin/lines', auth, async (req, res) => {
+  const b = req.body || {};
+  const name = str(b.name, 80);
+  if (!name) return res.status(400).json({ error: 'Enter a name for the service line' });
+  const key = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `line-${Date.now()}`;
+  if (await ServiceLine.exists({ key })) return res.status(400).json({ error: 'A service line with that name already exists' });
+  const order = ((await ServiceLine.findOne().sort('-order').select('order').lean())?.order || 0) + 1;
+  const doc = await ServiceLine.create({
+    key, name, icon: str(b.icon, 8) || '🛠️', blurb: str(b.blurb, 300), placeholder: str(b.placeholder, 300) || `e.g. Describe what you need...`, order,
+    leadPrice: Number(b.leadPrice) || 0, walletMin: Number(b.walletMin) || 0,
+    fields: [{ key: 'when', label: 'When do you need it?', type: 'text', required: true }], subServices: [],
+  });
+  res.status(201).json(doc);
+});
+
+router.patch('/admin/lines/:id', auth, async (req, res) => {
+  const b = req.body || {}; const upd = {};
+  for (const k of ['name', 'blurb', 'placeholder', 'icon']) if (typeof b[k] === 'string') upd[k] = b[k].trim().slice(0, 300);
+  for (const k of ['leadPrice', 'walletMin', 'order']) if (b[k] !== undefined && Number.isFinite(Number(b[k])) && Number(b[k]) >= 0) upd[k] = Number(b[k]);
+  if (typeof b.active === 'boolean') upd.active = b.active;
+  if (['lead', 'seat', 'worker'].includes(b.unit)) upd.unit = b.unit;
+  if (Array.isArray(b.plans)) {
+    const plans = b.plans.map((p) => ({ key: str(p.key, 40) || `plan-${crypto.randomBytes(3).toString('hex')}`, name: str(p.name, 80), price: Number(p.price), leads: Number(p.leads) || 0, scope: Array.isArray(p.scope) ? p.scope.map((s) => str(s, 120)).filter(Boolean) : [], online: p.online !== false }));
+    if (plans.some((p) => !p.name || !(p.price >= 0))) return res.status(400).json({ error: 'Every plan needs a name and a price' });
+    upd.plans = plans;
+  }
+  const doc = validId(req.params.id) && (await ServiceLine.findByIdAndUpdate(req.params.id, upd, { new: true }));
+  doc ? res.json(doc) : res.status(404).json({ error: 'Not found' });
+});
+
+router.post('/admin/lines/:id/subservices', auth, async (req, res) => {
+  const line = validId(req.params.id) && (await ServiceLine.findById(req.params.id));
+  const name = str(req.body?.name, 120);
+  if (!line || !name) return res.status(400).json({ error: 'Enter a name for the sub-service' });
+  if (line.subServices.some((s) => s.name.toLowerCase() === name.toLowerCase())) return res.status(400).json({ error: 'That sub-service already exists in this line' });
+  line.subServices.push({ name, hint: str(req.body?.hint, 200) });
+  await line.save();
+  res.status(201).json(line);
+});
+
+router.patch('/admin/lines/:id/subservices/:sid', auth, async (req, res) => {
+  const line = validId(req.params.id) && (await ServiceLine.findById(req.params.id));
+  const sub = line?.subServices.id(req.params.sid);
+  if (!sub) return res.status(404).json({ error: 'Not found' });
+  const b = req.body || {};
+  if (typeof b.hint === 'string') sub.hint = b.hint.trim().slice(0, 200);
+  if (typeof b.active === 'boolean') sub.active = b.active;
+  if (b.leadPrice === null || b.leadPrice === '') sub.leadPrice = undefined; else if (b.leadPrice !== undefined && Number(b.leadPrice) >= 0) sub.leadPrice = Number(b.leadPrice);
+  if (b.walletMin === null || b.walletMin === '') sub.walletMin = undefined; else if (b.walletMin !== undefined && Number(b.walletMin) >= 0) sub.walletMin = Number(b.walletMin);
+  if (typeof b.name === 'string' && b.name.trim() && b.name.trim() !== sub.name) {
+    const old = sub.name; const nn = b.name.trim().slice(0, 120);
+    if (line.subServices.some((s) => s.name.toLowerCase() === nn.toLowerCase())) return res.status(400).json({ error: 'That name is already used in this line' });
+    sub.name = nn;
+    // keep existing providers and requests pointing at the renamed service
+    await Provider.updateMany({ category: line.key, services: old }, { $set: { 'services.$': nn } });
+    await Request.updateMany({ category: line.key, service: old }, { $set: { service: nn } });
+  }
+  await line.save();
+  res.json(line);
+});
+
+// ---- towns: Active vs Coming Soon, boarding house Min-Max rates
+router.get('/admin/towns', auth, async (_req, res) => res.json(await Town.find().sort('name')));
+router.post('/admin/towns', auth, async (req, res) => {
+  const name = str(req.body?.name, 60);
+  if (!name) return res.status(400).json({ error: 'Enter the town name' });
+  if (await Town.exists({ name: new RegExp(`^${esc(name)}$`, 'i') })) return res.status(400).json({ error: 'That town already exists' });
+  res.status(201).json(await Town.create({ name, status: TOWN_STATUSES.includes(req.body?.status) ? req.body.status : 'coming_soon' }));
+});
+router.patch('/admin/towns/:id', auth, async (req, res) => {
+  const b = req.body || {}; const upd = {}; const unset = {};
+  if (TOWN_STATUSES.includes(b.status)) upd.status = b.status;
+  for (const k of ['boardingMin', 'boardingMax']) {
+    if (b[k] === '' || b[k] === null) unset[k] = 1; else if (b[k] !== undefined && Number(b[k]) >= 0) upd[k] = Number(b[k]);
+  }
+  const doc = validId(req.params.id) && (await Town.findByIdAndUpdate(req.params.id, { $set: upd, ...(Object.keys(unset).length ? { $unset: unset } : {}) }, { new: true }));
+  doc ? res.json(doc) : res.status(404).json({ error: 'Not found' });
 });
 
 export default router;

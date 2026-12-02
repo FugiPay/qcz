@@ -50,12 +50,12 @@ export default function App() {
         ) : tab === 'home' ? (
           <View>
             <Text style={{ fontSize: 24, fontWeight: '800', marginBottom: 8 }}>Find people you can trust</Text>
-            <Text style={{ marginBottom: 16 }}>Artisans, maids and garden boys, errand runners, rides to Lusaka, and people who handle houses and apartments. Connected in 30 minutes during working hours.</Text>
-            {meta.categories.map((c) => (
+            <Text style={{ marginBottom: 16 }}>Six service lines: Artisans & Technicians, Domestic Workers, Errands & Delivery, Transport & Ride Sharing, Property & Real Estate, and Event & Equipment Hire. Pay a K5 booking fee and we connect you, targeting 30 minutes during working hours.</Text>
+            {meta.categories.map((c, i) => (
               <TouchableOpacity key={c.id} onPress={() => openCategory(c.id)} style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 14, padding: 14, marginBottom: 10, borderWidth: 1, borderColor: '#dde5ea' }}>
                 <Text style={{ fontSize: 26, marginRight: 12 }}>{c.icon}</Text>
                 <View style={{ flex: 1 }}>
-                  <Text style={{ fontWeight: '700', fontSize: 16 }}>{c.name}</Text>
+                  <Text style={{ fontWeight: '700', fontSize: 16 }}>{String(i + 1).padStart(2, '0')}. {c.name}</Text>
                   <Text style={{ color: '#5b6b73', fontSize: 12 }}>{c.blurb}</Text>
                 </View>
               </TouchableOpacity>
@@ -63,7 +63,7 @@ export default function App() {
             <Button title="Request a provider" onPress={() => requestService()} />
             <Button title="I am a provider" secondary onPress={() => setTab('provider')} />
             <Button title="Call / WhatsApp 0976392848" secondary onPress={() => Linking.openURL('tel:0976392848')} />
-            <Text style={{ color: '#5b6b73', marginTop: 8, fontSize: 12 }}>Sun–Thu 08:00–17:00 · Fri 08:00–14:00 · Sat off. QCZ is a connector, not an employer. We do not employ, supervise or guarantee providers.</Text>
+            <Text style={{ color: '#5b6b73', marginTop: 8, fontSize: 12 }}>Sun–Thu 08:00–17:00 · Fri 08:00–14:00. Weekly rest: Fri 14:00 to Sat 18:00 (requests queue and are handled from Sat 18:00). QCZ is a connector, not an employer. We do not employ, supervise or guarantee providers.</Text>
           </View>
         ) : tab === 'browse' ? (
           <BrowseScreen key={category} meta={meta} initialCategory={category} onRequest={requestService} />

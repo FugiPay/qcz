@@ -1,20 +1,22 @@
 import React, { useEffect, useState } from 'react';
-import { api, money } from './api.js';
+import { api, money, savedCity, saveCity } from './api.js';
+import { Logo, QueueBanner, TermsLink } from './components.jsx';
+import { HOURS_TEXT, TARGET_NOTICE } from './hours.js';
 import Browse from './pages/Browse.jsx';
 import ClientForm from './pages/ClientForm.jsx';
 import ProviderForm from './pages/ProviderForm.jsx';
-import Subscribe from './pages/Subscribe.jsx';
+import Wallet from './pages/Wallet.jsx';
 import PayResult from './pages/PayResult.jsx';
 import Admin from './pages/Admin.jsx';
 
 const CLIENT_STEPS = [
-  ['Tell us what you need', 'Choose a category and service, say where you are, and describe the job.'],
-  ['We confirm by phone', 'We call to confirm the details and find an active provider near you.'],
-  ['Get connected', 'We connect you and share the details. You agree the price and pay the provider directly.'],
+  ['Tell us what you need', 'Choose a service line and sub-service, say where you are, and describe the job.'],
+  ['Pay the K5 booking fee', 'Pay by Mobile Money (MTN, Airtel, Zamtel) to submit. If we cannot match you, the K5 stays as credit for your next request.'],
+  ['We connect you', 'We confirm by phone and connect you with a verified provider. You agree the price and pay the provider directly.'],
 ];
 const PROVIDER_STEPS = [
-  ['Join and get verified', 'Sign up once with your details. We verify you before sending any lead.'],
-  ['Receive confirmed leads', 'We call to confirm you are active, then send you the client details.'],
+  ['Join and verify online', 'Upload your NRC, a selfie holding it, your Mobile Money number and proof of your skill or assets.'],
+  ['Top up your wallet', 'Pay only for confirmed leads. Prepaid balances and bundle leads never expire.'],
   ['Do the job, get paid', 'Clients pay you directly. QCZ takes no cut of your job price.'],
 ];
 
@@ -33,24 +35,30 @@ function Steps({ title, steps, action, onClick }) {
 }
 
 function Home({ meta, go }) {
+  const [town, setTown] = useState(savedCity());
+  const pick = (v) => { setTown(v); saveCity(v); };
   return (
     <>
+      <div className="town-bar">
+        <div className="container">
+          <label>📍 <span>Town</span>
+            <select value={town} onChange={(e) => pick(e.target.value)} aria-label="Town filter">
+              <option value="">All Towns (Lusaka, Mazabuka &amp; expansion)</option>
+              {meta.towns.map((t) => <option key={t._id} value={t.name}>{t.name}{t.status === 'coming_soon' ? ' (launching soon)' : ''}</option>)}
+            </select>
+          </label>
+        </div>
+      </div>
+      <QueueBanner />
       <section className="hero">
         <div className="container hero-inner">
-          <span className="pill">Your local directory</span>
-          <h1>Find people you can trust, connected in 30 minutes.</h1>
-          <p className="lead">
-            Artisans, maids and garden boys, errand runners, rides to Lusaka, and people who handle houses and apartments. Verified providers, matched to what you need.
-          </p>
+          <h1>Find verified service providers you can trust.</h1>
+          <p className="lead">{TARGET_NOTICE}</p>
           <div className="cta">
-            <button className="btn btn-accent btn-lg" onClick={() => go('browse')}>Browse the directory</button>
-            <button className="btn btn-ghost btn-lg" onClick={() => go('request')}>Request a provider</button>
+            <button className="btn btn-accent btn-lg" onClick={() => go('request')}>Request a Provider</button>
+            <button className="btn btn-ghost btn-lg" onClick={() => go(`browse${town ? `?city=${encodeURIComponent(town)}` : ''}`)}>Browse Verified Directory</button>
           </div>
-          <ul className="trust">
-            <li>✔ Verified providers</li>
-            <li>✔ {money(meta.billing.connectionFee)} once-off connection fee, only if we connect you</li>
-            <li>✔ Pay the provider directly</li>
-          </ul>
+          <p className="fee-note"><strong>Client Booking Fee: {money(meta.billing.bookingFee)}</strong> via Mobile Money (MTN, Airtel, Zamtel) before final submission. Rolls over as credit if unmatched. Pay the service fee directly to the provider.</p>
         </div>
       </section>
 
@@ -58,10 +66,10 @@ function Home({ meta, go }) {
         <div className="container">
           <h2 className="section-title">What are you looking for?</h2>
           <div className="grid services">
-            {meta.categories.map((c) => (
-              <button key={c.id} className="service big" onClick={() => go(`browse?category=${c.id}`)}>
+            {meta.categories.map((c, i) => (
+              <button key={c.id} className="service big" onClick={() => go(`browse?category=${c.id}${town ? `&city=${encodeURIComponent(town)}` : ''}`)}>
                 <span className="service-icon">{c.icon}</span>
-                <span><strong>{c.name}</strong><small>{c.blurb}</small></span>
+                <span><strong>{String(i + 1).padStart(2, '0')}. {c.name} ({c.services.length})</strong><small>{c.blurb}</small></span>
               </button>
             ))}
           </div>
@@ -90,7 +98,7 @@ export default function App() {
   const payResult = location.pathname.startsWith('/pay-result');
 
   useEffect(() => {
-    api.meta().then(setMeta).catch(() => setErr('Cannot reach the server. Please try again shortly.'));
+    api.meta().then((m) => (Array.isArray(m.towns) && m.billing?.bookingFee ? setMeta(m) : setErr('The server is running the old version. Restart or redeploy the API from the new update, then refresh.'))).catch(() => setErr('Cannot reach the server. Please try again shortly.'));
     const onHash = () => { setOpen(false); setHash(location.hash.replace('#', '') || 'home'); window.scrollTo(0, 0); };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
@@ -103,13 +111,13 @@ export default function App() {
     <>
       <header className="nav">
         <div className="container nav-inner">
-          <a href="#home" className="brand"><span className="logo">Q</span><span className="brand-text">Quick Connect <b>Zambia</b></span></a>
+          <a href="#home" className="brand"><Logo /></a>
           <button className="burger" aria-label="Menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}><span /><span /><span /></button>
           <nav className={open ? 'open' : ''}>
             {link('browse', 'Browse')}
             {link('request', 'Request')}
             {link('provider', 'Join as provider')}
-            {link('subscribe', 'Plans')}
+            {link('wallet', 'Provider wallet')}
           </nav>
         </div>
       </header>
@@ -118,15 +126,15 @@ export default function App() {
         {err && <div className="container"><p className="alert">{err}</p></div>}
         {meta && payResult && <PayResult meta={meta} />}
         {meta && !payResult && page === 'home' && <Home meta={meta} go={go} />}
-        {meta && !payResult && page === 'browse' && <div className="container"><Browse key={hash} meta={meta} initialCategory={query.get('category') || ''} go={go} /></div>}
+        {meta && !payResult && page === 'browse' && <div className="container"><Browse key={hash} meta={meta} initialCategory={query.get('category') || ''} initialCity={query.get('city') || ''} go={go} /></div>}
         {meta && !payResult && page === 'request' && (
           <div className="container narrow">
-            <ClientForm key={hash} meta={meta} prefill={{ service: query.get('service') || '', provider: query.get('provider') || '', providerName: query.get('name') || '', city: query.get('city') || '' }} />
+            <ClientForm key={hash} meta={meta} prefill={{ category: query.get('category') || '', service: query.get('service') || '', provider: query.get('provider') || '', providerName: query.get('name') || '', city: query.get('city') || '' }} />
           </div>
         )}
         {meta && !payResult && page === 'provider' && <div className="container narrow"><ProviderForm meta={meta} /></div>}
-        {meta && !payResult && page === 'subscribe' && <Subscribe meta={meta} />}
-        {meta && !payResult && page === 'admin' && <div className="container"><Admin meta={meta} /></div>}
+        {meta && !payResult && page === 'wallet' && <Wallet meta={meta} />}
+        {meta && !payResult && page === 'admin' && <div className="container"><Admin meta={meta} reloadMeta={() => api.meta().then(setMeta).catch(() => {})} /></div>}
         {!meta && !err && <p className="center muted">Loading…</p>}
       </main>
 
@@ -135,12 +143,12 @@ export default function App() {
           <div>
             <strong>Quick Connect Zambia</strong>
             <p>QCZ is a connector, not an employer. We list and connect people but do not employ, supervise or guarantee them. Agree prices and terms directly, and take sensible precautions.</p>
+            <p><TermsLink>Terms &amp; Conditions</TermsLink></p>
           </div>
           <div>
             <strong>Contact</strong>
-            <p>Call / WhatsApp <a href="tel:0976392848">0976 392 848</a></p>
-            <p>Sun–Thu 08:00–17:00 · Fri 08:00–14:00 · Sat off</p>
-            <p><a href="#admin" className="muted">Staff login</a></p>
+            <p>Hours: {HOURS_TEXT}</p>
+            <p>Call / WhatsApp: <a href="tel:0976392848">0976 392 848</a> · <a href="#admin" className="muted">Staff Login</a></p>
           </div>
         </div>
       </footer>

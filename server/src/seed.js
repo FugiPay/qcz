@@ -7,100 +7,71 @@ import mongoose from 'mongoose';
 import Provider from './models/Provider.js';
 import Request from './models/Request.js';
 import Payment from './models/Payment.js';
-import { BILLING, categoryOf, cityOfText } from './meta.js';
-
-// "Kaonga, Mazabuka" -> { city: 'Mazabuka', area: 'Kaonga' }
-const place = (text) => { const city = cityOfText(text) || 'Other'; return { city, area: text.replace(new RegExp(`,?\\s*${city}\\s*$`, 'i'), '').trim() || text }; };
+import { BILLING } from './meta.js';
+import { ensureDefaults } from './services/lines.js';
 
 const TAG = '[seed]';
 const daysAgo = (d, h = 0) => new Date(Date.now() - d * 864e5 - h * 36e5);
-const daysAhead = (d) => new Date(Date.now() + d * 864e5);
 
-// [category, name, services, area, details, extra]
-const P = (category, fullName, services, area, details, extra = {}) => ({ category, fullName, services, area, details, status: 'verified', ...extra });
+// [category, name, services, town, area, details, extra]
+const P = (category, fullName, services, city, area, details, extra = {}) => ({ category, fullName, services, city, area, details, status: 'verified', momoNumber: '0970000000', momoNetwork: 'MTN', guarantorName: 'Demo Guarantor', guarantorPhone: '0970000001', acceptedStrikePolicy: true, ...extra });
 
 const providers = [
-  P('artisans', 'Chanda Mwamba', ['Plumbing & Pipefitting'], 'Town Centre, Mazabuka', 'Leaks, blocked drains, geyser and tap installation.', { businessName: 'Mwamba Plumbing Works', experienceYears: 9, plan: 'standard', paidUntil: daysAhead(20) }),
-  P('artisans', 'Joseph Banda', ['Electrical and Wiring', 'Solar & Backup Power'], 'Kaonga, Mazabuka', 'House wiring, DB boards, solar and inverter installs.', { businessName: 'Banda Electrical', experienceYears: 12, plan: 'premium', paidUntil: daysAhead(9) }),
-  P('artisans', 'Patrick Zulu', ['Welding & Fabrication'], 'Nakambala, Mazabuka', 'Gates, burglar bars, steel doors and trailers.', { businessName: 'PZ Welding & Fabrication', experienceYears: 15, plan: 'basic', paidUntil: daysAgo(6) }),
-  P('artisans', 'Grace Tembo', ['Painting & Tiling'], 'Highlanders, Mazabuka', 'Interior and exterior painting, floor and wall tiling.', { businessName: 'Tembo Paints & Tiles', experienceYears: 7, plan: 'basic', paidUntil: daysAhead(14) }),
-  P('domestic', 'Mary Tembo', ['Maid / House help', 'Nanny / Childminder'], 'Hillside, Mazabuka', 'Live-out, Monday to Friday. References available.', { experienceYears: 6, plan: 'basic', paidUntil: daysAhead(11) }),
-  P('domestic', 'Joseph Mulenga', ['Garden boy / Gardener'], 'Plan 2000, Mazabuka', 'Lawns, hedges, flower and vegetable beds. Weekends too.', { experienceYears: 4, plan: 'basic', paidUntil: daysAhead(25) }),
-  P('domestic', 'Agnes Phiri', ['Cleaner', 'Laundry & Ironing'], 'Kaonga, Mazabuka', 'Once-off or weekly cleaning. Brings own supplies on request.', { experienceYears: 3, plan: 'basic', paidUntil: daysAhead(5) }),
-  P('errands', 'Felix Nkhata', ['Errand runner', 'Delivery / Courier'], 'Town Centre, Mazabuka', 'On a motorbike. Errands and deliveries around Mazabuka town.', { plan: 'basic', paidUntil: daysAhead(17) }),
-  P('errands', 'Esther Daka', ['Shopping & queueing'], 'Highlanders, Mazabuka', 'Bank, ZRA, utility and shop queues so you do not have to.', { plan: 'basic', paidUntil: daysAhead(8) }),
-  P('transport', 'Peter Chileshe', ['Mazabuka → Lusaka', 'Lusaka → Mazabuka'], 'Town Centre, Mazabuka', 'Toyota Noah, 6 seats. Leaves Mazabuka most mornings around 06:00, returns from Lusaka at 15:00.', { plan: 'standard', paidUntil: daysAhead(22) }),
-  P('transport', 'Lucy Mwale', ['Mazabuka → Lusaka'], 'Hillside, Mazabuka', 'Travelling to Lusaka every Friday at 07:00. Seats and small parcels.', { plan: 'basic', paidUntil: daysAhead(13) }),
-  P('transport', 'Brian Katongo', ['Other trips / Hire'], 'Kabulonga, Lusaka', 'Car hire with driver for trips around Lusaka and the Southern Province.', { plan: 'basic', paidUntil: daysAhead(3) }),
-  P('property', 'Ruth Banda', ['Houses for rent', 'Apartments'], 'Town Centre, Mazabuka', 'Houses, flats and rooms to rent in Mazabuka town and Hillside.', { businessName: 'Banda Properties', plan: 'premium', paidUntil: daysAhead(27) }),
-  P('property', 'Daniel Moyo', ['Houses for sale'], 'Kaonga, Mazabuka', 'Houses for sale in Mazabuka and surrounding areas. Viewings by appointment.', { plan: 'basic', paidUntil: daysAhead(10) }),
-  // Not in the public directory yet
-  P('artisans', 'Kennedy Lungu', ['Appliance / Fridge / AC'], 'Plan 2000, Mazabuka', 'Fridge and AC repairs.', { status: 'pending', experienceYears: 5 }),
-  P('domestic', 'Mutale Sakala', ['Maid / House help'], 'Kabulonga, Lusaka', 'Full-time or part-time.', { status: 'pending' }),
-  P('artisans', 'Bwalya Chola', ['Electrical and Wiring'], 'Kaonga, Mazabuka', 'Wiring jobs.', { status: 'rejected' }),
-].map((p, i) => ({
-  ...p,
-  ...place(p.area),
-  nrc: `00000${i + 1}/00/1`,
-  phone: `09700001${String(i).padStart(2, '0')}`,
-  momoNumber: `09700001${String(i).padStart(2, '0')}`,
-  agreedToTerms: true,
-  notes: `${TAG} demo provider`,
-  createdAt: daysAgo(40 - i * 2),
-}));
+  P('artisans', 'Chanda Mwamba', ['Plumbing & Leak Repairs', 'Geyser Installation & Repairs'], 'Mazabuka', 'Town Centre', 'Leaks, blocked drains, geyser and tap installation.', { businessName: 'Mwamba Plumbing Works', experienceYears: 9, walletBalance: 150 }),
+  P('artisans', 'Joseph Banda', ['House Wiring & Electrical Repairs', 'Solar Power & Inverter Systems'], 'Mazabuka', 'Kaonga', 'House wiring, DB boards, solar and inverter installs.', { businessName: 'Banda Electrical', experienceYears: 12, bundleLeads: 8, walletBalance: 60 }),
+  P('artisans', 'Patrick Zulu', ['Welding, Gates & Burglar Bars'], 'Mazabuka', 'Nakambala', 'Gates, burglar bars, steel doors and trailers.', { businessName: 'PZ Welding & Fabrication', experienceYears: 15, walletBalance: 0 }), // wallet empty: dispatch paused
+  P('artisans', 'Grace Tembo', ['Bricklaying, Tiling & Painting'], 'Mazabuka', 'Highlanders', 'Interior and exterior painting, floor and wall tiling.', { businessName: 'Tembo Paints & Tiles', experienceYears: 7, walletBalance: 90 }),
+  P('artisans', 'Moses Chilufya', ['Plumbing & Leak Repairs', 'Borehole Drilling & Pump Repairs'], 'Lusaka', 'Kabulonga', 'Plumbing and borehole pump repairs across Lusaka.', { experienceYears: 10, walletBalance: 120 }),
+  P('domestic', 'Mary Tembo', ['Day / Live-Out Maids & Cleaners', 'Nannies & Childminders'], 'Mazabuka', 'Hillside', 'Live-out, Monday to Friday. References available.', { experienceYears: 6, bundleLeads: 12 }),
+  P('domestic', 'Joseph Mulenga', ['Gardeners & Yard Caretakers'], 'Mazabuka', 'Plan 2000', 'Lawns, hedges, flower and vegetable beds. Weekends too.', { experienceYears: 4, walletBalance: 20 }),
+  P('errands', 'Felix Nkhata', ['Town & Market Shopping Errands', 'Local Parcel & Document Drop-Offs'], 'Mazabuka', 'Town Centre', 'On a motorbike. Errands and deliveries around Mazabuka town.', { walletBalance: 25 }),
+  P('errands', 'Brian Sakala', ['Truck Loading & Offloading Workers', 'House, Yard & Bush Cleanup'], 'Mazabuka', 'Nakambala', 'Team of four loaders. Day work and moving help.', { walletBalance: 40 }),
+  P('transport', 'Kennedy Lungu', ['Intercity 7-Seater Passenger Vans', 'Early-Morning Door-to-Door Home/Gate Pickup'], 'Mazabuka', 'Town Centre', 'Mazabuka to Lusaka daily, 05:30 and 07:00 with home pickup.', { businessName: 'KL Express', experienceYears: 8, walletBalance: 50 }),
+  P('transport', 'Isaac Daka', ['Motorbike Taxi (Boda-Boda) & Express Rides'], 'Mazabuka', 'Kaonga', 'Fast rides around town, deliveries on request.', { walletBalance: 30 }),
+  P('transport', 'Ruth Mumba', ['Local Town Rides & Airport Transfers'], 'Lusaka', 'Woodlands', 'Saloon car, airport and town transfers in Lusaka.', { walletBalance: 50 }),
+  P('property', 'Alick Hamoonga', ['Residential Houses for Rent', 'Student & Worker Boarding Houses'], 'Mazabuka', 'Town Centre', 'Houses and boarding rooms around Mazabuka.', { businessName: 'Hamoonga Properties', experienceYears: 6, walletBalance: 200 }),
+  P('property', 'Esther Zimba', ['Residential Houses for Rent', 'Verified Houses & Plots for Sale'], 'Lusaka', 'Kabulonga', 'Houses to rent and buy in the eastern suburbs.', { walletBalance: 100 }),
+  P('hire', 'Gift Mwila', ['Tents, Marquees, Chairs & Folding Tables', 'Catering Dishes, Chafing Warmers & Beverage Urns'], 'Mazabuka', 'Town Centre', 'Tents, chairs and catering gear for weddings and funerals.', { businessName: 'Mwila Event Hire', walletBalance: 80 }),
+  P('hire', 'Peter Kunda', ['Silent Generators & Power Backup Units', 'PA Sound Systems, Microphones & Event Lighting'], 'Lusaka', 'Chilenje', 'Silent gensets and PA systems with delivery.', { walletBalance: 120 }),
+  P('artisans', 'Naomi Chibwe', ['Fridge, Stove & AC Repairs'], 'Mazabuka', 'Kaonga', 'Appliance repair. Documents submitted.', { status: 'pending' }),
+  P('domestic', 'Lameck Phiri', ['Live-In Maids & Housekeepers'], 'Mazabuka', 'Hillside', 'Awaiting verification.', { status: 'pending' }),
+  P('transport', 'Davies Tembo', ['Bicycle Delivery & Light Parcel Courier'], 'Lusaka', 'Matero', 'Rejected: documents did not match.', { status: 'rejected' }),
+].map((p, i) => ({ ...p, phone: `09700001${String(i).padStart(2, '0')}`, agreedToTerms: true, notes: `${TAG} demo provider` }));
 
-// [name, service, area, description, when, budget, status, requestedBy?, feeStatus?]
+// [fullName, category, service, town, area, description, details, quantity, status, requestedProviderName, matchedProviderName, bookingStatus]
 const R = [
-  ['Mary Phiri', 'Plumbing & Pipefitting', 'Town Centre, Mazabuka', 'Kitchen tap is leaking', 'Today - Urgent', 'K200 - K500', 'new', 'Chanda Mwamba'],
-  ['Isaac Mulenga', 'Electrical and Wiring', 'Kaonga, Mazabuka', 'No power in two bedrooms, breaker keeps tripping', 'Today - Anytime', 'K500 - K2,000', 'new'],
-  ['Ruth Daka', 'Painting & Tiling', 'Hillside, Mazabuka', '2-bedroom house needs painting inside', 'This week', 'K2,000 - K10,000', 'contacted', 'Grace Tembo'],
-  ['Felix Mwansa', 'Garden boy / Gardener', 'Plan 2000, Mazabuka', 'Need someone to trim hedges and mow once a week', 'This week', 'Under K200', 'contacted'],
-  ['Agnes Kasonde', 'Solar & Backup Power', 'Nakambala, Mazabuka', 'Install 3kW solar system for a shop', 'Not urgent', 'Over K10,000', 'matched', 'Joseph Banda', 'due', 'Joseph Banda'],
-  ['Daniel Chola', 'Mazabuka → Lusaka', 'Town Centre, Mazabuka', 'One seat to Lusaka this Friday morning', 'This week', 'K200 - K500', 'matched', 'Lucy Mwale', 'paid', 'Lucy Mwale'],
-  ['Esther Simwanza', 'Houses for rent', 'Town Centre, Mazabuka', 'Looking for a 2-bedroom house to rent near the town centre', 'This week', 'K2,000 - K10,000', 'matched', 'Ruth Banda', 'paid', 'Ruth Banda'],
-  ['Peter Zimba', 'Errand runner', 'Highlanders, Mazabuka', 'Collect and pay a ZESCO bill, then drop a parcel', 'Tomorrow', 'Under K200', 'closed', 'Felix Nkhata', 'paid', 'Felix Nkhata'],
-  ['Lucy Mwale Jr', 'Cleaner', 'Kaonga, Mazabuka', 'Deep clean after moving house', 'Tomorrow', 'K200 - K500', 'closed'],
-  ['Brian Kapambwe', 'Maid / House help', 'Kabulonga, Lusaka', 'Part-time house help, three days a week', 'Not urgent', 'K500 - K2,000', 'new'],
-];
+  ['Mary Phiri', 'artisans', 'Plumbing & Leak Repairs', 'Mazabuka', 'Town Centre', 'Kitchen tap leaking badly, water everywhere.', { urgency: 'Emergency (today)' }, 1, 'new', 'Chanda Mwamba', null, 'paid'],
+  ['Agnes Kasonde', 'domestic', 'Day / Live-Out Maids & Cleaners', 'Mazabuka', 'Kaonga', 'Need a maid 3 days a week.', { arrangement: 'Day / Live-Out', startDate: '2026-12-08' }, 1, 'new', null, null, 'paid'],
+  ['Brian Mwale', 'errands', 'RTSA, PACRA & ZRA Queuing', 'Mazabuka', 'Nakambala', 'Renew road tax and fitness certificate.', { workers: '1', duration: 'Half Day' }, 1, 'contacted', null, null, 'paid'],
+  ['Tendai Moyo', 'transport', 'Intercity 7-Seater Passenger Vans', 'Mazabuka', 'Town Centre', '2 seats to Lusaka tomorrow morning.', { pickupType: 'Home / Gate pickup', seats: '2', dateTime: '2026-12-04T05:30' }, 2, 'matched', 'Kennedy Lungu', 'Kennedy Lungu', 'paid'],
+  ['Chilufya Bwalya', 'property', 'Student & Worker Boarding Houses', 'Mazabuka', 'Hillside', 'Boarding room for a student near the main road.', { budget: 'K500–K1,500' }, 1, 'new', null, null, 'credit'],
+  ['Natasha Sichone', 'hire', 'Tents, Marquees, Chairs & Folding Tables', 'Mazabuka', 'Plan 2000', '50-seater tent and 50 chairs for Saturday.', { equipment: 'Tent, chairs', quantity: '50', startDate: '2026-12-12', duration: '1 day', delivery: 'Delivery to me' }, 1, 'contacted', 'Gift Mwila', null, 'paid'],
+  ['Mutale Chanda', 'artisans', 'House Wiring & Electrical Repairs', 'Mazabuka', 'Kaonga', 'Sockets in the lounge not working.', { urgency: 'Within 24 hours' }, 1, 'matched', null, 'Joseph Banda', 'paid'],
+  ['Kabwe Mutemwa', 'artisans', 'Borehole Drilling & Pump Repairs', 'Lusaka', 'Roma', 'Submersible pump stopped pumping this morning.', { urgency: 'Within 24 hours' }, 1, 'closed', null, null, 'paid'],
+].map(([fullName, category, service, city, area, description, details, quantity, status, req, match, bookingStatus], i) => ({
+  fullName, category, service, city, area, description, details, quantity, status, bookingStatus, bookingFee: BILLING.bookingFee,
+  phone: `09700002${String(i).padStart(2, '0')}`, _req: req, _match: match, notes: `${TAG} demo request`, createdAt: daysAgo(Math.floor(i / 2), i * 3),
+}));
 
 async function main() {
   await mongoose.connect(process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/qcz');
+  await ensureDefaults();
   const tagged = { notes: new RegExp(`^\\${TAG}`) };
-  const removed = [
-    (await Provider.deleteMany(tagged)).deletedCount,
-    (await Request.deleteMany(tagged)).deletedCount,
-    (await Payment.deleteMany(tagged)).deletedCount,
-  ];
+  const removed = [(await Provider.deleteMany(tagged)).deletedCount, (await Request.deleteMany(tagged)).deletedCount, (await Payment.deleteMany(tagged)).deletedCount];
   console.log(`Removed ${removed[0]} demo providers, ${removed[1]} demo requests, ${removed[2]} demo payments`);
   if (process.argv.includes('--clear')) return mongoose.disconnect();
 
   const created = await Provider.insertMany(providers);
   const byName = Object.fromEntries(created.map((p) => [p.fullName, p]));
-  const payments = [];
+  const payments = created.filter((p) => p.walletBalance || p.bundleLeads).map((p, i) => ({ kind: 'topup', amount: p.walletBalance || 0, walletDelta: p.walletBalance, leadsDelta: p.bundleLeads, provider: p._id, note: `${TAG} demo wallet top-up`, createdAt: daysAgo(10 + i) }));
 
-  // Subscription payments for every provider that has a plan
-  created.filter((p) => p.plan).forEach((p, i) =>
-    payments.push({ kind: 'subscription', amount: ({ basic: 100, standard: 250, premium: 500 })[p.plan], provider: p._id, plan: p.plan, months: 1, note: `${TAG} demo subscription`, createdAt: daysAgo(10 + i) })
-  );
-
-  const requests = R.map(([fullName, service, area, description, when, budget, status, requested, feeStatus, matched], i) => ({
-    fullName, service, ...place(area), description, when, budget, status,
-    category: categoryOf(service),
-    phone: `09700002${String(i).padStart(2, '0')}`,
-    requestedProvider: requested ? byName[requested]?._id : undefined,
-    matchedProvider: matched ? byName[matched]?._id : undefined,
-    connectionFee: feeStatus ? BILLING.connectionFee : 0,
-    feeStatus: feeStatus || 'none',
-    notes: `${TAG} demo request`,
-    createdAt: daysAgo(Math.floor(i / 2), i * 3),
-  }));
-  const inserted = await Request.insertMany(requests);
-  inserted.filter((r) => r.feeStatus === 'paid').forEach((r) =>
-    payments.push({ kind: 'connection', amount: BILLING.connectionFee, request: r._id, provider: r.matchedProvider, note: `${TAG} demo connection fee`, createdAt: daysAgo(1) })
-  );
+  const docs = R.map(({ _req, _match, ...r }) => ({ ...r, requestedProvider: _req ? byName[_req]?._id : undefined, matchedProvider: _match ? byName[_match]?._id : undefined, matchedAt: _match ? daysAgo(0, 2) : undefined }));
+  const inserted = await Request.insertMany(docs);
+  inserted.filter((r) => r.bookingStatus === 'paid').forEach((r) => payments.push({ kind: 'booking', amount: BILLING.bookingFee, request: r._id, note: `${TAG} demo booking fee`, createdAt: r.createdAt }));
   await Payment.insertMany(payments);
 
-  console.log(`Seeded ${created.length} providers (${created.filter((p) => p.status === 'verified').length} visible in the directory), ${inserted.length} requests, ${payments.length} payments`);
+  console.log(`Seeded ${created.length} providers (${created.filter((p) => p.status === 'verified').length} visible in the directory), ${inserted.length} requests, ${payments.length} ledger entries`);
+  console.log('Note: demo providers have no ID photos, because the photos are uploaded through the join form.');
   await mongoose.disconnect();
 }
 

@@ -1,16 +1,17 @@
 import mongoose from 'mongoose';
 
-// Simple ledger of money received by QCZ.
+// Ledger: money received by QCZ and every change to a provider's wallet.
 const schema = new mongoose.Schema(
   {
-    kind: { type: String, enum: ['connection', 'subscription'], required: true },
-    amount: { type: Number, required: true, min: 0 },
+    kind: { type: String, enum: ['booking', 'topup', 'plan', 'lead', 'refund', 'adjustment', 'forfeit', 'credit_issued', 'credit_used'], required: true },
+    amount: { type: Number, default: 0 }, // cash in kwacha (bookings, top-ups, plan purchases) or the value of the lead charge
+    walletDelta: { type: Number, default: 0 }, // change to the provider's wallet balance
+    leadsDelta: { type: Number, default: 0 }, // change to the provider's bundle leads
     provider: { type: mongoose.Schema.Types.ObjectId, ref: 'Provider' },
     request: { type: mongoose.Schema.Types.ObjectId, ref: 'Request' },
     plan: String,
     txRef: { type: String, index: true },
     method: { type: String, enum: ['manual', 'flutterwave'], default: 'manual' },
-    months: Number,
     note: { type: String, maxlength: 300 },
   },
   { timestamps: true }

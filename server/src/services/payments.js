@@ -1,66 +1,51 @@
 import crypto from 'crypto';
 import Transaction from '../models/Transaction.js';
-import Provider from '../models/Provider.js';
 import Request from '../models/Request.js';
 import Payment from '../models/Payment.js';
-import { TIERS, SUBSCRIPTION_MONTHS, BILLING } from '../meta.js';
+import { BILLING } from '../meta.js';
+import { adjustWallet } from './billing.js';
+import { announceRequest } from './notify.js';
 import { createPaymentLink, verifyTransaction } from './flutterwave.js';
 
-const httpError = (status, message) => Object.assign(new Error(message), { status });
+const httpError = (status, message) => Object.assign(new Error(message), { status, code: status === 503 ? 'PAYMENTS_OFF' : undefined });
 const webUrl = () => (process.env.WEB_URL || '').replace(/\/$/, '');
 const newRef = (prefix) => `qcz-${prefix}-${crypto.randomBytes(8).toString('hex')}`;
 
-async function startPayment({ purpose, amount, provider, request, tier, months, customer, description }) {
-  if (!webUrl()) throw httpError(503, 'Online payments are not set up yet.');
-  const email = customer.email || process.env.PAYMENT_EMAIL;
-  if (!email) throw httpError(503, 'Online payments are not set up yet.');
-  const txRef = newRef(purpose === 'subscription' ? 'sub' : 'fee');
-  await Transaction.create({ txRef, purpose, amount, currency: BILLING.currencyCode, provider, request, tier, months });
+export const paymentsReady = () => !!(process.env.FLW_SECRET_KEY && webUrl() && process.env.PAYMENT_EMAIL);
+
+async function startPayment({ purpose, amount, provider, request, planKey, planName, leads, customer, description }) {
+  if (!paymentsReady()) throw httpError(503, 'Online payments are not set up yet. Please call or WhatsApp 0976 392 848.');
+  const txRef = newRef(purpose);
+  await Transaction.create({ txRef, purpose, amount, currency: BILLING.currencyCode, provider, request, planKey, planName, leads });
   const link = await createPaymentLink({
-    tx_ref: txRef,
-    amount,
-    currency: BILLING.currencyCode,
-    redirect_url: `${webUrl()}/pay-result`,
-    customer: { email, name: customer.name, phonenumber: customer.phone },
+    tx_ref: txRef, amount, currency: BILLING.currencyCode, redirect_url: `${webUrl()}/pay-result`,
+    customer: { email: customer.email || process.env.PAYMENT_EMAIL, name: customer.name, phonenumber: customer.phone },
     customizations: { title: 'Quick Connect Zambia', description },
     meta: { purpose },
   });
   return { link, txRef, amount };
 }
 
-export function startSubscriptionPayment(provider, tierId, months, email) {
-  const tier = TIERS.find((t) => t.id === tierId);
-  if (!tier) throw httpError(400, 'Choose a tier');
-  if (!SUBSCRIPTION_MONTHS.includes(Number(months))) throw httpError(400, 'Choose how many months to pay for');
-  const m = Number(months);
-  return startPayment({
-    purpose: 'subscription', amount: tier.monthly * m, provider: provider._id, tier: tier.id, months: m,
-    customer: { name: provider.fullName, phone: provider.phone, email },
-    description: `${tier.name} subscription, ${m} month${m > 1 ? 's' : ''}`,
-  });
-}
+// Client's K5 booking fee, paid before the request is submitted
+export const startBookingPayment = (request) =>
+  startPayment({ purpose: 'booking', amount: BILLING.bookingFee, request: request._id, customer: { name: request.fullName, phone: request.phone }, description: `Booking fee, ${request.service}` });
 
-export function startConnectionPayment(request) {
-  return startPayment({
-    purpose: 'connection', amount: request.connectionFee, request: request._id, provider: request.matchedProvider,
-    customer: { name: request.fullName, phone: request.phone },
-    description: 'Quick Connect Zambia connection fee',
-  });
-}
+// Provider wallet top-up (any amount above the minimum) or a prepaid pack of leads
+export const startTopupPayment = (provider, amount, email) =>
+  startPayment({ purpose: 'topup', amount, provider: provider._id, customer: { name: provider.fullName, phone: provider.phone, email }, description: `Wallet top-up K${amount}` });
+export const startPlanPayment = (provider, plan, email) =>
+  startPayment({ purpose: 'plan', amount: plan.price, provider: provider._id, planKey: plan.key, planName: plan.name, leads: plan.leads, customer: { name: provider.fullName, phone: provider.phone, email }, description: plan.name });
 
 // Give the customer what they paid for. Runs once per successful transaction.
 async function applyEffects(tx) {
-  if (tx.purpose === 'subscription') {
-    const p = await Provider.findById(tx.provider);
-    if (!p) return;
-    const start = p.paidUntil && p.paidUntil > new Date() ? new Date(p.paidUntil) : new Date();
-    start.setMonth(start.getMonth() + tx.months);
-    p.set({ plan: tx.tier, paidUntil: start });
-    await p.save();
-    await Payment.create({ kind: 'subscription', amount: tx.amount, provider: p._id, plan: tx.tier, months: tx.months, txRef: tx.txRef, method: 'flutterwave', note: 'Paid online (Flutterwave)' });
+  if (tx.purpose === 'booking') {
+    const r = await Request.findOneAndUpdate({ _id: tx.request, status: 'awaiting_payment' }, { status: 'new', bookingStatus: 'paid', bookingFee: tx.amount }, { new: true });
+    await Payment.create({ kind: 'booking', amount: tx.amount, request: tx.request, txRef: tx.txRef, method: 'flutterwave', note: 'K5 booking fee (Flutterwave)' });
+    if (r) announceRequest(r);
+  } else if (tx.purpose === 'topup') {
+    await adjustWallet(tx.provider, { money: tx.amount, kind: 'topup', amount: tx.amount, txRef: tx.txRef, method: 'flutterwave', note: 'Wallet top-up (Flutterwave)' });
   } else {
-    await Request.updateOne({ _id: tx.request, feeStatus: 'due' }, { feeStatus: 'paid' });
-    await Payment.create({ kind: 'connection', amount: tx.amount, request: tx.request, provider: tx.provider, txRef: tx.txRef, method: 'flutterwave', note: 'Paid online (Flutterwave)' });
+    await adjustWallet(tx.provider, { leads: tx.leads || 0, kind: 'plan', amount: tx.amount, plan: tx.planName, txRef: tx.txRef, method: 'flutterwave', note: `${tx.planName} (Flutterwave)` });
   }
 }
 
@@ -82,7 +67,7 @@ export async function settle(txRef, flwId) {
     throw httpError(400, 'Payment amount did not match');
   }
   const claimed = await Transaction.findOneAndUpdate({ _id: tx._id, status: { $ne: 'successful' } }, { status: 'successful', flwId: String(flwId), paidAt: new Date() }, { new: true });
-  if (!claimed) return Transaction.findById(tx._id); // another request settled it first
+  if (!claimed) return Transaction.findById(tx._id);
   await applyEffects(claimed);
   return claimed;
 }

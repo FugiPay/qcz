@@ -4,14 +4,15 @@ import mongoose from 'mongoose';
 const schema = new mongoose.Schema(
   {
     txRef: { type: String, required: true, unique: true },
-    purpose: { type: String, enum: ['subscription', 'connection'], required: true },
+    purpose: { type: String, enum: ['booking', 'topup', 'plan'], required: true },
     amount: { type: Number, required: true, min: 1 },
     currency: { type: String, required: true },
     status: { type: String, enum: ['pending', 'successful', 'failed'], default: 'pending' },
     provider: { type: mongoose.Schema.Types.ObjectId, ref: 'Provider' },
     request: { type: mongoose.Schema.Types.ObjectId, ref: 'Request' },
-    tier: String,
-    months: Number,
+    planKey: String,
+    planName: String,
+    leads: Number,
     flwId: String,
     paidAt: Date,
   },

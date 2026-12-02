@@ -1,21 +1,31 @@
 import mongoose from 'mongoose';
-import { CITIES, CATEGORY_IDS, STATUSES } from '../meta.js';
+import { STATUSES } from '../meta.js';
 
 const schema = new mongoose.Schema(
   {
     fullName: { type: String, required: true, trim: true, maxlength: 100 },
     phone: { type: String, required: true, trim: true, maxlength: 20 },
-    category: { type: String, enum: CATEGORY_IDS },
-    city: { type: String, enum: CITIES, index: true },
+    category: { type: String }, // service line key
+    city: { type: String, index: true }, // town
     area: { type: String, required: true, trim: true, maxlength: 100 },
     landmark: { type: String, trim: true, maxlength: 200 },
-    service: { type: String, required: true, trim: true },
+    service: { type: String, required: true, trim: true }, // sub-service name
     description: { type: String, required: true, trim: true, maxlength: 1000 },
-    when: { type: String, required: true, trim: true },
-    budget: { type: String, trim: true },
+    details: { type: mongoose.Schema.Types.Mixed }, // the line's extra form fields, keyed by field key
+    quantity: { type: Number, default: 1, min: 1 }, // seats / workers, decides how many leads are charged
+    when: { type: String, trim: true }, // legacy
+    budget: { type: String, trim: true }, // legacy
     status: { type: String, enum: STATUSES, default: 'new' },
-    requestedProvider: { type: mongoose.Schema.Types.ObjectId, ref: 'Provider' }, // picked by the client from the directory
+    requestedProvider: { type: mongoose.Schema.Types.ObjectId, ref: 'Provider' },
     matchedProvider: { type: mongoose.Schema.Types.ObjectId, ref: 'Provider' },
+    matchedAt: Date,
+    leadCharge: { amount: Number, leads: Number }, // what the provider was charged on matching (refunded if unmatched)
+    bookingFee: { type: Number, default: 0 },
+    bookingStatus: { type: String, enum: ['pending', 'paid', 'credit', 'unpaid'], default: 'pending' },
+    creditIssued: { type: Boolean, default: false },
+    unmatchedReason: String,
+    slaAlertSent: { type: Boolean, default: false },
+    // legacy (K100 model)
     connectionFee: { type: Number, default: 0 },
     feeStatus: { type: String, enum: ['none', 'due', 'paid'], default: 'none' },
     notes: { type: String, maxlength: 1000 },

@@ -1,7 +1,7 @@
 // Set to your deployed API (https) or your computer's LAN IP while testing, e.g. http://192.168.1.10:5000/api
 export const API_URL = 'http://192.168.1.10:5000/api';
 
-// Public address of the web app (where providers pay their subscription)
+// Public address of the web app (provider wallet top-ups open here)
 export const WEB_URL = 'https://qczambia.web.app';
 
 async function req(path, opts = {}) {
@@ -11,9 +11,13 @@ async function req(path, opts = {}) {
   return data;
 }
 
+export const money = (n) => `K${Number(n || 0).toLocaleString()}`;
+
 export const api = {
   meta: () => req('/meta'),
+  terms: () => req('/terms'),
   providers: (params = {}) => req('/providers?' + new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString()),
   createRequest: (b) => req('/requests', { method: 'POST', body: JSON.stringify(b) }),
+  requestStatus: (id) => req(`/requests/${id}/status`),
   createProvider: (b) => req('/providers', { method: 'POST', body: JSON.stringify(b) }),
 };

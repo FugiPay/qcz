@@ -1,81 +1,121 @@
-import React, { useState } from 'react';
-import { Text, View } from 'react-native';
-import { api } from './api';
-import { Field, Input, Select, Button } from './ui';
+import React, { useEffect, useRef, useState } from 'react';
+import { Text, View, Linking } from 'react-native';
+import { api, money } from './api';
+import { Field, Input, Select, Button, Check, TermsModal } from './ui';
 
-const empty = { fullName: '', phone: '', city: '', area: '', landmark: '', service: '', description: '', when: '', budget: '' };
-const catOf = (meta, service) => meta.categories.find((c) => c.services.includes(service))?.id || '';
+const empty = { fullName: '', phone: '', city: '', area: '', description: '', service: '' };
+const lineOf = (meta, service) => meta.categories.find((c) => c.services.includes(service))?.id || '';
+const Err = ({ t }) => (t ? <Text style={{ color: '#b42318', marginBottom: 6 }}>{t}</Text> : null);
+
+function DynamicField({ def, value, onChange, error }) {
+  const label = `${def.label}${def.required ? ' *' : ''}`;
+  return (
+    <Field label={label} error={error}>
+      {def.type === 'select' ? <Select value={value || ''} onChange={onChange} options={def.options || []} />
+        : <Input keyboardType={def.type === 'number' ? 'number-pad' : 'default'} value={String(value ?? '')} onChangeText={onChange} placeholder={def.type === 'date' || def.type === 'datetime' ? 'e.g. 2026-12-20 08:00' : def.placeholder} />}
+    </Field>
+  );
+}
 
 export default function ClientScreen({ meta, prefillService = '', prefillProvider = null }) {
-  const [category, setCategory] = useState(catOf(meta, prefillService));
-  const [f, setF] = useState({ ...empty, service: prefillService && catOf(meta, prefillService) ? prefillService : '' });
+  const fee = money(meta.billing.bookingFee);
+  const [category, setCategory] = useState(lineOf(meta, prefillService));
+  const [f, setF] = useState({ ...empty, service: prefillService && lineOf(meta, prefillService) ? prefillService : '' });
+  const [details, setDetails] = useState({});
   const [artisan, setArtisan] = useState(prefillProvider);
+  const [agreed, setAgreed] = useState(false);
+  const [terms, setTerms] = useState(false);
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState('');
+  const [waiting, setWaiting] = useState(null); // { id, url } while the client pays in the browser
+  const timer = useRef(null);
   const set = (k) => (v) => setF((p) => ({ ...p, [k]: v }));
-  const cat = meta.categories.find((c) => c.id === category);
+  const line = meta.categories.find((c) => c.id === category);
+  const sub = line?.subServices.find((s) => s.name === f.service);
+  const town = meta.towns.find((t) => t.name === f.city);
+
+  useEffect(() => () => clearInterval(timer.current), []);
+  function watch(id, url) {
+    setWaiting({ id, url });
+    clearInterval(timer.current);
+    timer.current = setInterval(async () => {
+      try {
+        const r = await api.requestStatus(id);
+        if (r.status === 'submitted') { clearInterval(timer.current); setWaiting(null); setDone('Payment received. Your request is in. Our dispatch desk will call you to confirm and connect you with a verified provider.'); }
+      } catch (e) { /* keep polling */ }
+    }, 4000);
+  }
 
   async function submit() {
     setBusy(true); setErrors({});
     try {
-      const res = await api.createRequest({ ...f, providerId: artisan?.id });
-      setDone(res.message); setF(empty); setCategory(''); setArtisan(null);
+      const res = await api.createRequest({ ...f, category, details, providerId: artisan?.id, agreedToTerms: agreed });
+      if (res.payUrl) { Linking.openURL(res.payUrl); watch(res.id, res.payUrl); }
+      else { setDone(res.message); }
+      setF(empty); setDetails({}); setCategory(''); setArtisan(null); setAgreed(false);
     } catch (e) {
       setErrors(e.errors || { form: e.message || 'Network error' });
     } finally { setBusy(false); }
   }
+
+  if (waiting)
+    return (
+      <View>
+        <Text style={{ fontSize: 20, fontWeight: '700', marginBottom: 8 }}>Complete your payment</Text>
+        <Text style={{ marginBottom: 12 }}>Finish paying the {fee} booking fee in the browser (mobile money or card). This screen updates by itself once payment is confirmed. Do not pay twice.</Text>
+        <Button title="Reopen payment page" secondary onPress={() => Linking.openURL(waiting.url)} />
+        <Button title="Cancel" secondary onPress={() => { clearInterval(timer.current); setWaiting(null); }} />
+      </View>
+    );
 
   if (done)
     return (
       <View>
         <Text style={{ fontSize: 20, fontWeight: '700', marginBottom: 8 }}>Thank you!</Text>
         <Text style={{ marginBottom: 12 }}>{done}</Text>
-        <Button title="Submit another" onPress={() => setDone('')} />
+        <Button title="Make another request" onPress={() => setDone('')} />
       </View>
     );
 
   return (
     <View>
+      <TermsModal visible={terms} onClose={() => setTerms(false)} />
       <Text style={{ fontSize: 22, fontWeight: '800', marginBottom: 4 }}>Request a provider</Text>
-      <Text style={{ color: '#5b6b73', marginBottom: 8 }}>We call to confirm and connect you within 30 minutes during working hours.</Text>
+      <Text style={{ color: '#5b6b73', marginBottom: 8 }}>Target: connected within 30 minutes during QCZ working hours.</Text>
       <Text style={{ backgroundColor: '#fff8e8', padding: 12, borderRadius: 12, marginBottom: 14, fontSize: 13, overflow: 'hidden' }}>
-        A once-off K{meta.billing.connectionFee} connection fee applies when we connect you to an active provider. No match, no charge. You agree the job price with the provider and pay them directly.
+        {fee} Client Connecting / Booking Fee, paid by Mobile Money before your request is submitted. It rolls over as credit if QCZ cannot match you. Pay the service fee directly to the provider.
       </Text>
-      {errors.form ? <Text style={{ color: '#b42318' }}>{errors.form}</Text> : null}
+      <Err t={errors.form} />
       {artisan ? (
         <View style={{ backgroundColor: '#e6f1f5', borderRadius: 12, padding: 12, marginBottom: 14, flexDirection: 'row', alignItems: 'center' }}>
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: '#5b6b73', fontSize: 12 }}>You are requesting</Text>
-            <Text style={{ fontWeight: '700', color: '#073a4c' }}>{artisan.name}</Text>
-          </View>
+          <View style={{ flex: 1 }}><Text style={{ color: '#5b6b73', fontSize: 12 }}>You are requesting</Text><Text style={{ fontWeight: '700', color: '#073a4c' }}>{artisan.name}</Text></View>
           <Text onPress={() => setArtisan(null)} style={{ color: '#0a4f66', fontWeight: '700' }}>Remove</Text>
         </View>
       ) : null}
-      {errors.providerId ? <Text style={{ color: '#b42318', marginBottom: 8 }}>{errors.providerId}</Text> : null}
-      <Field label="Category *">
-        <Select
-          value={cat ? cat.name : ''}
-          onChange={(name) => { setCategory(meta.categories.find((c) => c.name === name)?.id || ''); set('service')(''); }}
-          options={artisan && cat ? [cat.name] : meta.categories.map((c) => c.name)}
-        />
+      <Err t={errors.providerId} />
+      <Field label="Service category *" error={errors.category}>
+        <Select value={line ? line.name : ''} onChange={(name) => { setCategory(meta.categories.find((c) => c.name === name)?.id || ''); set('service')(''); setDetails({}); }} options={artisan && line ? [line.name] : meta.categories.map((c) => c.name)} />
       </Field>
-      <Field label="Service *" error={errors.service}>
-        <Select value={f.service} onChange={set('service')} options={artisan ? [f.service].filter(Boolean) : cat?.services || []} placeholder={cat ? 'Choose…' : 'Choose a category first'} />
+      <Field label="Specific sub-service *" error={errors.service}>
+        <Select value={f.service} onChange={set('service')} options={artisan ? [f.service].filter(Boolean) : line?.services || []} placeholder={line ? 'Choose…' : 'Choose a category first'} />
       </Field>
+      {sub?.highlight ? <Text style={{ backgroundColor: '#e6f1f5', padding: 10, borderRadius: 10, marginBottom: 12, overflow: 'hidden' }}>Pre-08:00 departures are handled by our After-Hours Transport & Emergency Desk (T&Cs apply).</Text> : null}
+      {sub?.boarding && town?.boardingMin != null && town?.boardingMax != null ? <Text style={{ backgroundColor: '#e6f1f5', padding: 10, borderRadius: 10, marginBottom: 12, overflow: 'hidden' }}>Boarding houses in {town.name} typically cost {money(town.boardingMin)} – {money(town.boardingMax)} per month.</Text> : null}
+      {line?.fields.map((d) => <DynamicField key={d.key} def={d} value={details[d.key]} onChange={(v) => setDetails((p) => ({ ...p, [d.key]: v }))} error={errors[`details.${d.key}`]} />)}
       <Field label="Describe what you need *" error={errors.description}>
-        <Input multiline numberOfLines={3} value={f.description} onChangeText={set('description')} placeholder="e.g. Kitchen tap is leaking" />
+        <Input multiline numberOfLines={3} value={f.description} onChangeText={set('description')} placeholder={line?.placeholder || 'Tell us what you need'} />
       </Field>
-      <Field label="When do you need it? *" error={errors.when}><Select value={f.when} onChange={set('when')} options={meta.when} /></Field>
-      <Field label="Budget (optional)" hint="You agree the final price directly with the provider."><Select value={f.budget} onChange={set('budget')} options={meta.budgets} placeholder="Prefer not to say" /></Field>
-      <Field label="City / town *" error={errors.city}><Select value={f.city} onChange={set('city')} options={meta.cities} placeholder="Choose your city…" /></Field>
-      <Field label="Area / neighbourhood *" error={errors.area}><Input value={f.area} onChangeText={set('area')} placeholder="e.g. Kaonga, Kabulonga, Riverside" /></Field>
-      <Field label="Exact location / landmark (optional)"><Input value={f.landmark} onChangeText={set('landmark')} placeholder="Near the main market, House 12" /></Field>
+      <Field label="Town / City *" error={errors.city}><Select value={f.city} onChange={set('city')} options={meta.towns.map((t) => t.name)} placeholder="Choose your town…" /></Field>
+      {town?.status === 'coming_soon' ? <Text style={{ color: '#5b6b73', marginBottom: 10 }}>QCZ is launching soon in {town.name}. Submit your request and we will do our best to connect you.</Text> : null}
+      <Field label="Area / Landmark *" error={errors.area}><Input value={f.area} onChangeText={set('area')} placeholder="e.g. Near the Main Market, House 12" /></Field>
       <Field label="Full name *" error={errors.fullName}><Input value={f.fullName} onChangeText={set('fullName')} placeholder="Mary Phiri" /></Field>
-      <Field label="Phone (WhatsApp / Call) *" hint="We call this number to confirm. Only shared with your matched provider." error={errors.phone}>
-        <Input keyboardType="phone-pad" value={f.phone} onChangeText={set('phone')} placeholder="0976 000 000" />
-      </Field>
-      <Button title={busy ? 'Sending…' : 'Submit request'} onPress={submit} disabled={busy} />
+      <Field label="WhatsApp / call number *" error={errors.phone}><Input keyboardType="phone-pad" value={f.phone} onChangeText={set('phone')} placeholder="0976 000 000" /></Field>
+      <Check label={`I agree to the QCZ Terms & Conditions, including the ${fee} booking fee and paying the provider directly.`} checked={agreed} onPress={() => setAgreed(!agreed)} />
+      <Text onPress={() => setTerms(true)} style={{ color: '#0a4f66', fontWeight: '700', marginBottom: 8 }}>Read the Terms & Conditions</Text>
+      <Err t={errors.agreedToTerms} />
+      <Button title={busy ? 'Opening secure payment…' : `Pay ${fee} via Mobile Money & Submit`} onPress={submit} disabled={busy || !agreed} />
+      <Text style={{ color: '#5b6b73', fontSize: 12 }}>QCZ is a connector, not an employer. Agree prices and terms directly with the provider.</Text>
     </View>
   );
 }

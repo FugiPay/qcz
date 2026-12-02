@@ -36,7 +36,7 @@ export default function BrowseScreen({ meta, initialCategory = '', onRequest }) 
         <Chip id="" label="All" />
         {meta.categories.map((c) => <Chip key={c.id} id={c.id} label={`${c.icon} ${c.name}`} />)}
       </ScrollView>
-      <View style={{ marginBottom: 10 }}><Select value={city} onChange={setCity} options={meta.cities} placeholder="All cities" /></View>
+      <View style={{ marginBottom: 10 }}><Select value={city} onChange={setCity} options={meta.towns.map((t) => t.name)} placeholder="All Towns" /></View>
       <Input value={q} onChangeText={setQ} placeholder="Search by name, area or details" style={{ marginBottom: 10 }} />
       {cat ? <View style={{ marginBottom: 12 }}><Select value={service} onChange={setService} options={cat.services} placeholder={`All in ${cat.name}`} /></View> : null}
 
@@ -44,8 +44,9 @@ export default function BrowseScreen({ meta, initialCategory = '', onRequest }) 
       {!list && !err ? <ActivityIndicator color={colors.brand} /> : null}
       {list && !list.length ? (
         <View style={{ padding: 20, alignItems: 'center' }}>
-          <Text style={{ color: '#5b6b73', marginBottom: 8 }}>Nobody is listed here yet.</Text>
-          <Button title="Request a provider anyway" onPress={() => onRequest(service)} />
+          <Text style={{ fontSize: 18, fontWeight: '800', marginBottom: 6 }}>{city ? `Launching Soon in ${city}!` : 'Nobody is listed here yet.'}</Text>
+          <Text style={{ color: '#5b6b73', marginBottom: 8, textAlign: 'center' }}>{city ? 'We are verifying providers here. You can still submit a request and we will do our best to connect you.' : 'Try another category, or request a provider.'}</Text>
+          <Button title="Request a provider" onPress={() => onRequest(service)} />
         </View>
       ) : null}
 
