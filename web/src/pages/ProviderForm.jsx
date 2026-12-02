@@ -87,7 +87,7 @@ export default function ProviderForm({ meta }) {
       </Section>
 
       <Section title="3. Online ID verification (KYC)">
-        <p className="hint">Your documents are stored securely and seen only by QCZ verification staff. They are never shown to clients.</p>
+        <p className="hint">Your documents are stored securely and seen only by QCZ verification staff. They are never shown to clients. See our <a href="#privacy" target="_blank" rel="noreferrer">Privacy Policy</a>.</p>
         <div className="kyc-grid">
           <PhotoInput label="Slot 1: NRC front *" value={kyc.nrcFront} onChange={(v) => setKyc({ ...kyc, nrcFront: v })} error={errors.nrcFront} />
           <PhotoInput label="Slot 1: NRC back *" value={kyc.nrcBack} onChange={(v) => setKyc({ ...kyc, nrcBack: v })} error={errors.nrcBack} />

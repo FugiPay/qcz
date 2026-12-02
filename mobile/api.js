@@ -1,5 +1,5 @@
 // Set to your deployed API (https) or your computer's LAN IP while testing, e.g. http://192.168.1.10:5000/api
-export const API_URL = 'http://192.168.1.10:5000/api';
+export const API_URL = 'https://qcz-api.onrender.com/api';
 
 // Public address of the web app (provider wallet top-ups open here)
 export const WEB_URL = 'https://qczambia.web.app';

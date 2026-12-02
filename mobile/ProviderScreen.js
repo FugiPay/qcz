@@ -101,7 +101,7 @@ export default function ProviderScreen({ meta }) {
       <Field label="Years of experience (optional)"><Input keyboardType="number-pad" value={f.experienceYears} onChangeText={set('experienceYears')} /></Field>
 
       <Text style={{ fontSize: 18, fontWeight: '800', marginVertical: 8 }}>ID verification (KYC)</Text>
-      <Text style={{ color: '#5b6b73', marginBottom: 8 }}>Seen only by QCZ verification staff. Never shown to clients.</Text>
+      <Text style={{ color: '#5b6b73', marginBottom: 8 }}>Seen only by QCZ verification staff. Never shown to clients. <Text onPress={() => Linking.openURL(`${WEB_URL}/#privacy`)} style={{ color: '#0a4f66', fontWeight: '700' }}>Privacy Policy</Text></Text>
       <Photo label="NRC front *" value={kyc.nrcFront} onChange={(v) => setKyc({ ...kyc, nrcFront: v })} error={errors.nrcFront} />
       <Photo label="NRC back *" value={kyc.nrcBack} onChange={(v) => setKyc({ ...kyc, nrcBack: v })} error={errors.nrcBack} />
       <Photo label="Selfie holding your NRC *" hint="Hold the NRC next to your face so both are clear." selfie value={kyc.selfie} onChange={(v) => setKyc({ ...kyc, selfie: v })} error={errors.selfie} />

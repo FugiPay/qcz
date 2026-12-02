@@ -297,3 +297,4 @@ td .btn-sm { margin-top: 0; }
 .town-bar label { display: flex; align-items: center; gap: 10px; font-weight: 600; flex-wrap: wrap; }
 .town-bar select { width: auto; min-width: min(360px, 100%); margin: 0; }
 .logo-img { height: 46px; width: 46px; object-fit: contain; border-radius: 0; }
+.legal h2 { font-size: 1.15rem; margin: 26px 0 8px; } .legal h3 { font-size: 1rem; margin: 14px 0 4px; } .legal ul { padding-left: 20px; } .legal li { margin-bottom: 6px; }

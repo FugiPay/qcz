@@ -8,6 +8,7 @@ import ProviderForm from './pages/ProviderForm.jsx';
 import Wallet from './pages/Wallet.jsx';
 import PayResult from './pages/PayResult.jsx';
 import Admin from './pages/Admin.jsx';
+import Privacy from './pages/Privacy.jsx';
 
 const CLIENT_STEPS = [
   ['Tell us what you need', 'Choose a service line and sub-service, say where you are, and describe the job.'],
@@ -96,6 +97,7 @@ export default function App() {
   const [err, setErr] = useState('');
   const [open, setOpen] = useState(false);
   const payResult = location.pathname.startsWith('/pay-result');
+  const privacy = location.pathname === '/privacy' || page === 'privacy'; // works with or without the API
 
   useEffect(() => {
     api.meta().then((m) => (Array.isArray(m.towns) && m.billing?.bookingFee ? setMeta(m) : setErr('The server is running the old version. Restart or redeploy the API from the new update, then refresh.'))).catch(() => setErr('Cannot reach the server. Please try again shortly.'));
@@ -123,19 +125,20 @@ export default function App() {
       </header>
 
       <main>
-        {err && <div className="container"><p className="alert">{err}</p></div>}
-        {meta && payResult && <PayResult meta={meta} />}
-        {meta && !payResult && page === 'home' && <Home meta={meta} go={go} />}
-        {meta && !payResult && page === 'browse' && <div className="container"><Browse key={hash} meta={meta} initialCategory={query.get('category') || ''} initialCity={query.get('city') || ''} go={go} /></div>}
-        {meta && !payResult && page === 'request' && (
+        {err && !privacy && <div className="container"><p className="alert">{err}</p></div>}
+        {meta && payResult && !privacy && <PayResult meta={meta} />}
+        {privacy && <Privacy />}
+        {meta && !payResult && !privacy && page === 'home' && <Home meta={meta} go={go} />}
+        {meta && !payResult && !privacy && page === 'browse' && <div className="container"><Browse key={hash} meta={meta} initialCategory={query.get('category') || ''} initialCity={query.get('city') || ''} go={go} /></div>}
+        {meta && !payResult && !privacy && page === 'request' && (
           <div className="container narrow">
             <ClientForm key={hash} meta={meta} prefill={{ category: query.get('category') || '', service: query.get('service') || '', provider: query.get('provider') || '', providerName: query.get('name') || '', city: query.get('city') || '' }} />
           </div>
         )}
-        {meta && !payResult && page === 'provider' && <div className="container narrow"><ProviderForm meta={meta} /></div>}
-        {meta && !payResult && page === 'wallet' && <Wallet meta={meta} />}
-        {meta && !payResult && page === 'admin' && <div className="container"><Admin meta={meta} reloadMeta={() => api.meta().then(setMeta).catch(() => {})} /></div>}
-        {!meta && !err && <p className="center muted">Loading…</p>}
+        {meta && !payResult && !privacy && page === 'provider' && <div className="container narrow"><ProviderForm meta={meta} /></div>}
+        {meta && !payResult && !privacy && page === 'wallet' && <Wallet meta={meta} />}
+        {meta && !payResult && !privacy && page === 'admin' && <div className="container"><Admin meta={meta} reloadMeta={() => api.meta().then(setMeta).catch(() => {})} /></div>}
+        {!meta && !err && !privacy && <p className="center muted">Loading…</p>}
       </main>
 
       <footer className="footer">
@@ -143,7 +146,7 @@ export default function App() {
           <div>
             <strong>Quick Connect Zambia</strong>
             <p>QCZ is a connector, not an employer. We list and connect people but do not employ, supervise or guarantee them. Agree prices and terms directly, and take sensible precautions.</p>
-            <p><TermsLink>Terms &amp; Conditions</TermsLink></p>
+            <p><TermsLink>Terms &amp; Conditions</TermsLink> · <a href="#privacy">Privacy Policy</a></p>
           </div>
           <div>
             <strong>Contact</strong>
