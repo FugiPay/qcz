@@ -298,3 +298,11 @@ td .btn-sm { margin-top: 0; }
 .town-bar select { width: auto; min-width: min(360px, 100%); margin: 0; }
 .logo-img { height: 46px; width: 46px; object-fit: contain; border-radius: 0; }
 .legal h2 { font-size: 1.15rem; margin: 26px 0 8px; } .legal h3 { font-size: 1rem; margin: 14px 0 4px; } .legal ul { padding-left: 20px; } .legal li { margin-bottom: 6px; }
+.acc { display: grid; gap: 10px; margin: 18px 0; }
+.acc-item { background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.acc-item.open { border-color: var(--brand); }
+.acc-q { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left; background: none; border: 0; padding: 16px 18px; font: inherit; font-weight: 700; color: var(--ink, #14262e); cursor: pointer; }
+.acc-q b { font-size: 1.3rem; color: var(--brand); flex: none; }
+.acc-a { padding: 0 18px 16px; }
+.acc-a p { margin: 6px 0; } .acc-a p.bul { padding-left: 4px; }
+.faq .seg { flex-wrap: wrap; }

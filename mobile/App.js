@@ -63,6 +63,7 @@ export default function App() {
             <Button title="Request a provider" onPress={() => requestService()} />
             <Button title="I am a provider" secondary onPress={() => setTab('provider')} />
             <Button title="Call / WhatsApp 0976392848" secondary onPress={() => Linking.openURL('tel:0976392848')} />
+            <Button title="FAQs & Help" secondary onPress={() => Linking.openURL(`${WEB_URL}/#faq`)} />
             <Button title="Privacy Policy" secondary onPress={() => Linking.openURL(`${WEB_URL}/#privacy`)} />
             <Text style={{ color: '#5b6b73', marginTop: 8, fontSize: 12 }}>Sun–Thu 08:00–17:00 · Fri 08:00–14:00. Weekly rest: Fri 14:00 to Sat 18:00 (requests queue and are handled from Sat 18:00). QCZ is a connector, not an employer. We do not employ, supervise or guarantee providers.</Text>
           </View>

@@ -9,6 +9,7 @@ import Wallet from './pages/Wallet.jsx';
 import PayResult from './pages/PayResult.jsx';
 import Admin from './pages/Admin.jsx';
 import Privacy from './pages/Privacy.jsx';
+import Faq from './pages/Faq.jsx';
 
 const CLIENT_STEPS = [
   ['Tell us what you need', 'Choose a service line and sub-service, say where you are, and describe the job.'],
@@ -98,6 +99,7 @@ export default function App() {
   const [open, setOpen] = useState(false);
   const payResult = location.pathname.startsWith('/pay-result');
   const privacy = location.pathname === '/privacy' || page === 'privacy'; // works with or without the API
+  const faq = page === 'faq';
 
   useEffect(() => {
     api.meta().then((m) => (Array.isArray(m.towns) && m.billing?.bookingFee ? setMeta(m) : setErr('The server is running the old version. Restart or redeploy the API from the new update, then refresh.'))).catch(() => setErr('Cannot reach the server. Please try again shortly.'));
@@ -128,6 +130,7 @@ export default function App() {
         {err && !privacy && <div className="container"><p className="alert">{err}</p></div>}
         {meta && payResult && !privacy && <PayResult meta={meta} />}
         {privacy && <Privacy />}
+        {faq && !privacy && !payResult && <Faq />}
         {meta && !payResult && !privacy && page === 'home' && <Home meta={meta} go={go} />}
         {meta && !payResult && !privacy && page === 'browse' && <div className="container"><Browse key={hash} meta={meta} initialCategory={query.get('category') || ''} initialCity={query.get('city') || ''} go={go} /></div>}
         {meta && !payResult && !privacy && page === 'request' && (
@@ -138,7 +141,7 @@ export default function App() {
         {meta && !payResult && !privacy && page === 'provider' && <div className="container narrow"><ProviderForm meta={meta} /></div>}
         {meta && !payResult && !privacy && page === 'wallet' && <Wallet meta={meta} />}
         {meta && !payResult && !privacy && page === 'admin' && <div className="container"><Admin meta={meta} reloadMeta={() => api.meta().then(setMeta).catch(() => {})} /></div>}
-        {!meta && !err && !privacy && <p className="center muted">Loading…</p>}
+        {!meta && !err && !privacy && !faq && <p className="center muted">Loading…</p>}
       </main>
 
       <footer className="footer">
@@ -146,7 +149,7 @@ export default function App() {
           <div>
             <strong>Quick Connect Zambia</strong>
             <p>QCZ is a connector, not an employer. We list and connect people but do not employ, supervise or guarantee them. Agree prices and terms directly, and take sensible precautions.</p>
-            <p><TermsLink>Terms &amp; Conditions</TermsLink> · <a href="#privacy">Privacy Policy</a></p>
+            <p><TermsLink>Terms &amp; Conditions</TermsLink> · <a href="#privacy">Privacy Policy</a> · <a href="#faq">FAQs &amp; Help</a></p>
           </div>
           <div>
             <strong>Contact</strong>
