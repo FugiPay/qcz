@@ -73,6 +73,7 @@ export default function ClientForm({ meta, prefill = {} }) {
             {line?.subServices.map((s, i) => <option key={s.name} value={s.name}>{i + 1}. {s.name}{s.hint ? ` (${s.hint})` : ''}</option>)}
           </select>
         </Field>
+        {sub?.guide && <div className="note guide"><strong>Price guide</strong><p>{sub.guide}. This is only a guide: you agree the final price directly with the provider.</p></div>}
         {sub?.highlight && <div className="note"><strong>Early-morning pickup</strong><p>Pre-08:00 departures are handled by our After-Hours Transport &amp; Emergency Desk (T&amp;Cs apply). Choose Home / Gate pickup below.</p></div>}
         {sub?.boarding && town?.boardingMin != null && town?.boardingMax != null && (
           <div className="note"><strong>Boarding house rates in {town.name}</strong><p>Typically {money(town.boardingMin)} – {money(town.boardingMax)} per month.</p></div>

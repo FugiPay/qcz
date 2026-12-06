@@ -3,11 +3,13 @@ import { api, money } from '../api.js';
 import { Field, Section, Success, TermsLink, PhotoInput } from '../components.jsx';
 
 const empty = { category: '', services: [], details: '', fullName: '', businessName: '', nrc: '', phone: '', altPhone: '', city: '', area: '', experienceYears: '', momoNumber: '', momoNetwork: '', guarantorName: '', guarantorPhone: '', agreedToTerms: false, acceptedStrikePolicy: false };
+const emptyWork = [];
 const emptyKyc = { nrcFront: '', nrcBack: '', selfie: '', proof: [] };
 
 export default function ProviderForm({ meta }) {
   const [f, setF] = useState(empty);
   const [kyc, setKyc] = useState(emptyKyc);
+  const [work, setWork] = useState(emptyWork);
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState('');
@@ -20,8 +22,8 @@ export default function ProviderForm({ meta }) {
     e.preventDefault();
     setBusy(true); setErrors({});
     try {
-      const res = await api.createProvider({ ...f, kyc });
-      setDone(res.message); setF(empty); setKyc(emptyKyc);
+      const res = await api.createProvider({ ...f, kyc, workPhotos: work });
+      setDone(res.message); setF(empty); setKyc(emptyKyc); setWork(emptyWork);
     } catch (err) {
       setErrors(err.errors || { form: err.message });
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -103,6 +105,10 @@ export default function ProviderForm({ meta }) {
         <Field label="Local guarantor name *" error={errors.guarantorName}><input value={f.guarantorName} onChange={set('guarantorName')} /></Field>
         <Field label="Guarantor phone *" error={errors.guarantorPhone}><input type="tel" inputMode="tel" value={f.guarantorPhone} onChange={set('guarantorPhone')} /></Field>
         <Field label="NRC number *" hint="Type it exactly as on your NRC card." error={errors.nrc}><input value={f.nrc} onChange={set('nrc')} placeholder="000000/00/1" /></Field>
+      </Section>
+
+      <Section title="4. Show your work (optional)">
+        <PhotoInput label="Photos of jobs you have done" hint="Up to 4 clear photos of your best work. Our team checks them, then they appear on your public profile so clients can see what you do. Never include people's faces or house numbers." multiple max={4} value={work} onChange={setWork} error={errors.workPhotos} />
       </Section>
 
       <div className="terms">

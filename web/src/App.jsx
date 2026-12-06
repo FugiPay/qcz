@@ -10,6 +10,7 @@ import PayResult from './pages/PayResult.jsx';
 import Admin from './pages/Admin.jsx';
 import Privacy from './pages/Privacy.jsx';
 import Faq from './pages/Faq.jsx';
+import Rate from './pages/Rate.jsx';
 
 const CLIENT_STEPS = [
   ['Tell us what you need', 'Choose a service line and sub-service, say where you are, and describe the job.'],
@@ -100,6 +101,7 @@ export default function App() {
   const payResult = location.pathname.startsWith('/pay-result');
   const privacy = location.pathname === '/privacy' || page === 'privacy'; // works with or without the API
   const faq = page === 'faq';
+  const rate = page === 'rate'; // private rating link, works without the directory data
 
   useEffect(() => {
     api.meta().then((m) => (Array.isArray(m.towns) && m.billing?.bookingFee ? setMeta(m) : setErr('The server is running the old version. Restart or redeploy the API from the new update, then refresh.'))).catch(() => setErr('Cannot reach the server. Please try again shortly.'));
@@ -129,10 +131,11 @@ export default function App() {
       {meta?.banner && !payResult && <div className="promo-banner"><div className="container">{meta.banner.text}</div></div>}
 
       <main>
-        {err && !privacy && <div className="container"><p className="alert">{err}</p></div>}
+        {err && !privacy && !rate && <div className="container"><p className="alert">{err}</p></div>}
         {meta && payResult && !privacy && <PayResult meta={meta} />}
         {privacy && <Privacy />}
         {faq && !privacy && !payResult && <Faq meta={meta} />}
+        {rate && !privacy && !payResult && <Rate token={query.get('t') || ''} />}
         {meta && !payResult && !privacy && page === 'home' && <Home meta={meta} go={go} />}
         {meta && !payResult && !privacy && page === 'browse' && <div className="container"><Browse key={hash} meta={meta} initialCategory={query.get('category') || ''} initialCity={query.get('city') || ''} go={go} /></div>}
         {meta && !payResult && !privacy && page === 'request' && (
@@ -143,7 +146,7 @@ export default function App() {
         {meta && !payResult && !privacy && page === 'provider' && <div className="container narrow"><ProviderForm meta={meta} /></div>}
         {meta && !payResult && !privacy && page === 'wallet' && <Wallet meta={meta} />}
         {meta && !payResult && !privacy && page === 'admin' && <div className="container"><Admin meta={meta} reloadMeta={() => api.meta().then(setMeta).catch(() => {})} /></div>}
-        {!meta && !err && !privacy && !faq && <p className="center muted">Loading…</p>}
+        {!meta && !err && !privacy && !faq && !rate && <p className="center muted">Loading…</p>}
       </main>
 
       <footer className="footer">

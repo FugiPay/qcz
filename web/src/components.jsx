@@ -126,3 +126,9 @@ export function PhotoInput({ label, hint, error, value, onChange, multiple = fal
     </div>
   );
 }
+
+// Read-only star display, e.g. 4.5 (12)
+export function Stars({ avg, count }) {
+  const full = Math.round(avg);
+  return <span className="stars" title={`${avg} out of 5`} aria-label={`${avg} out of 5 stars from ${count} ratings`}>{'★'.repeat(full)}<i>{'★'.repeat(5 - full)}</i> <small>{avg} ({count})</small></span>;
+}

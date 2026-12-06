@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { api } from '../api.js';
+import { api, photoUrl } from '../api.js';
+import { Stars } from '../components.jsx';
 
 const initials = (n) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 
@@ -79,7 +80,9 @@ export default function Browse({ meta, initialCategory, initialCity = '', go }) 
                   <button key={s} className="chip chip-btn" title={`Request ${name} for ${s}`} onClick={() => go(reqLink(a, s))}>{s}</button>
                 ))}
               </div>
+              {a.rating && <div className="rating-line"><Stars avg={a.rating.avg} count={a.rating.count} /></div>}
               {a.details && <p className="details">{a.details}</p>}
+              {a.photos?.length > 0 && <div className="work-photos">{a.photos.map((id) => <a key={id} href={photoUrl(id)} target="_blank" rel="noreferrer"><img src={photoUrl(id)} alt={`Work by ${name}`} loading="lazy" /></a>)}</div>}
               <div className="meta-line">
                 <span>📍 {[a.area, a.city].filter(Boolean).join(', ')}</span>
                 {a.experienceYears ? <span>🛠 {a.experienceYears} yrs experience</span> : null}

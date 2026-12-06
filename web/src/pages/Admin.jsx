@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, waLink, money, slotName } from '../api.js';
-import { PhotoInput } from '../components.jsx';
+import { PhotoInput, Stars } from '../components.jsx';
 
 const fmtDate = (d) => new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 const when = (d) => new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ', ' + new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -32,6 +32,8 @@ function WelcomeButton({ p, meta }) {
 function ProviderModal({ provider, meta, token, onClose, onChanged }) {
   const [p, setP] = useState(provider);
   const [kyc, setKyc] = useState(null);
+  const [photos, setPhotos] = useState([]);
+  const [newWork, setNewWork] = useState([]);
   const [ledger, setLedger] = useState([]);
   const [m, setM] = useState(''); const [l, setL] = useState(''); const [note, setNote] = useState(''); const [cash, setCash] = useState(false);
   const [sNote, setSNote] = useState('');
@@ -39,7 +41,8 @@ function ProviderModal({ provider, meta, token, onClose, onChanged }) {
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const loadKyc = useCallback(() => api.kyc(token, p._id).then(setKyc).catch((e) => setErr(e.message)), [token, p._id]);
   const loadLedger = useCallback(() => api.providerPayments(token, p._id).then(setLedger).catch(() => {}), [token, p._id]);
-  useEffect(() => { loadKyc(); loadLedger(); }, [loadKyc, loadLedger]);
+  const loadPhotos = useCallback(() => api.providerPhotos(token, p._id).then(setPhotos).catch(() => {}), [token, p._id]);
+  useEffect(() => { loadKyc(); loadLedger(); loadPhotos(); }, [loadKyc, loadLedger, loadPhotos]);
 
   const run = async (fn) => { setBusy(true); setErr(''); try { const r = await fn(); if (r && r._id) { setP((o) => ({ ...o, ...r })); onChanged(r); } await loadLedger(); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
   const slot = (s) => kyc?.filter((f) => f.slot === s) || [];
@@ -68,6 +71,24 @@ function ProviderModal({ provider, meta, token, onClose, onChanged }) {
         </div>
         <PhotoInput label="Proof (up to 3)" multiple value={up.proof} onChange={(v) => setUp({ ...up, proof: v })} />
         <button className="btn btn-sm" disabled={busy} onClick={upload}>Save documents</button>
+      </details>
+
+      <h4>Work photos (shown publicly once approved)</h4>
+      {p.ratingCount > 0 && <p><Stars avg={Math.round((p.ratingSum / p.ratingCount) * 10) / 10} count={p.ratingCount} /> <span className="hint">{p.ratingCount < 3 ? 'Shown to the public from 3 ratings.' : 'Shown on the public directory.'}</span></p>}
+      <div className="photo-admin">
+        {photos.map((f) => (
+          <div key={f.id} className={`kyc-img${f.approved ? '' : ' hidden-photo'}`}>
+            <a href={f.dataUrl} target="_blank" rel="noreferrer"><img src={f.dataUrl} alt="Work" /></a>
+            <span className={`pill ${f.approved ? 'pill-ok' : 'pill-warn'}`}>{f.approved ? 'Public' : 'Waiting'}</span>
+            <button className="link-btn" onClick={() => run(async () => { await api.patchPhoto(token, f.id, !f.approved); await loadPhotos(); })}>{f.approved ? 'Hide' : 'Approve'}</button>
+            <button className="link-danger" onClick={() => window.confirm('Delete this photo?') && run(async () => { await api.delPhoto(token, f.id); await loadPhotos(); })}>Delete</button>
+          </div>
+        ))}
+        {!photos.length && <em>No work photos.</em>}
+      </div>
+      <details><summary>Add work photos for this provider</summary>
+        <PhotoInput label="Up to 4 photos" multiple max={4} value={newWork} onChange={setNewWork} />
+        <button className="btn btn-sm" disabled={busy || !newWork.length} onClick={() => run(async () => { await api.addPhotos(token, p._id, newWork); setNewWork([]); await loadPhotos(); })}>Save photos (public straight away)</button>
       </details>
 
       <h4>Verification and status</h4>
@@ -207,8 +228,9 @@ function LineCard({ line, token, onSaved, onErr, canEdit }) {
           <b>Sub-services</b>
           <ol className="subs">
             {line.subServices.map((s) => (
-              <li key={s._id}><span className={s.active === false ? 'off' : ''}>{s.name}{s.hint ? <small> {s.hint}</small> : null}</span>
+              <li key={s._id}><span className={s.active === false ? 'off' : ''}>{s.name}{s.hint ? <small> {s.hint}</small> : null}{s.guide ? <small> · guide: {s.guide}</small> : null}</span>
                 <button className="link-btn" onClick={() => go(() => api.patchSub(token, line._id, s._id, { active: s.active === false }))}>{s.active === false ? 'Show' : 'Hide'}</button>
+                <button className="link-btn" onClick={() => { const g = window.prompt('Customer price guide shown to clients for this service. Leave empty to hide it. Example: Typically K150 to K400', s.guide || ''); if (g !== null) go(() => api.patchSub(token, line._id, s._id, { guide: g })); }}>{s.guide ? 'Edit price guide' : 'Add price guide'}</button>
                 <button className="link-btn" onClick={() => { const n = window.prompt('Rename sub-service', s.name); if (n && n.trim()) go(() => api.patchSub(token, line._id, s._id, { name: n })); }}>Rename</button>
               </li>
             ))}
@@ -414,6 +436,15 @@ export default function Admin({ meta, reloadMeta = () => {} }) {
     }
     setMatching(null); await load();
   });
+  const doRate = guard(async (row) => {
+    const w = window.open('', '_blank'); // opened first so the browser allows it after the request
+    try {
+      const { token: t } = await api.ratingLink(token, row._id);
+      const link = `${location.origin}/#rate?t=${t}`;
+      const text = `Hello ${row.fullName.split(' ')[0]}, thank you for using Quick Connect Zambia. How did ${provName(row.matchedProvider)} do for your ${row.service}? Please rate them (takes 10 seconds): ${link}`;
+      if (w) w.location.href = `${waLink(row.phone)}?text=${encodeURIComponent(text)}`; else window.prompt('Send this message to the client:', text);
+    } catch (e) { w?.close(); throw e; }
+  });
   const doUnmatch = guard(async (row) => { if (!window.confirm('Unmatch this request? The provider is refunded the lead.')) return; await api.unmatch(token, row._id); await load(); });
   const doUnmatched = guard(async (row) => {
     if (!window.confirm(`Close this request and give ${row.fullName} a K5 credit? Use this only when no provider could be found.`)) return;
@@ -491,6 +522,9 @@ export default function Admin({ meta, reloadMeta = () => {} }) {
               {r.matchedProvider && <a className="btn btn-sm btn-wa" target="_blank" rel="noreferrer" href={`${waLink(r.phone)}?text=${encodeURIComponent(shareMsg(r, r.matchedProvider))}`}>Send provider details</a>}
               <button className="link-danger" onClick={() => doUnmatch(r)}>Unmatch</button>
             </div>
+            {r.rating?.stars
+              ? <div><Stars avg={r.rating.stars} count={1} />{r.rating.stars <= 2 && <span className="pill pill-low">Low rating: follow up</span>}{r.rating.comment && <p className="rc-sub">“{r.rating.comment}”</p>}</div>
+              : <button className="link-btn" onClick={() => doRate(r)}>Ask client to rate (WhatsApp)</button>}
           </>
         ) : r.status === 'closed' ? <span className="status s-closed">Closed</span> : matching?.id === r._id ? (
           <div className="match-box">
@@ -532,6 +566,7 @@ export default function Admin({ meta, reloadMeta = () => {} }) {
         <span className="tag">{catName(p.category)}</span>
         <div className="chips">{(p.services || []).map((x) => <span key={x} className="chip">{x}</span>)}</div>
         <span className="rc-sub">Wallet {money(p.walletBalance)}{p.bundleLeads ? ` + ${p.bundleLeads} leads` : ''} · Strikes {p.strikes || 0}/3</span>
+        {p.ratingCount > 0 && <span className="rc-sub"><Stars avg={Math.round((p.ratingSum / p.ratingCount) * 10) / 10} count={p.ratingCount} /></span>}
         {suspended(p) && <span className="pill pill-warn">Suspended until {fmtDate(p.suspendedUntil)}</span>}
         {p.active === false && <span className="pill">Inactive</span>}
       </div>

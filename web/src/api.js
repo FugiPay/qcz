@@ -16,7 +16,16 @@ const post = send('POST'), patch = send('PATCH'), put = send('PUT');
 const del = (path, t) => req(path, { method: 'DELETE', headers: authH(t) });
 const get = (path, t) => req(path, { headers: authH(t) });
 
+export const photoUrl = (id) => `${BASE}/photos/${id}`;
+
 export const api = {
+  rateInfo: (token) => req(`/rate/${token}`),
+  rate: (token, b) => req(`/rate/${token}`, { method: 'POST', body: JSON.stringify(b) }),
+  ratingLink: (t, id) => post(`/admin/requests/${id}/rating-link`, t),
+  providerPhotos: (t, id) => get(`/admin/providers/${id}/photos`, t),
+  addPhotos: (t, id, photos) => post(`/admin/providers/${id}/photos`, t, { photos }),
+  patchPhoto: (t, id, approved) => patch(`/admin/photos/${id}`, t, { approved }),
+  delPhoto: (t, id) => del(`/admin/photos/${id}`, t),
   meta: () => req('/meta'),
   terms: () => req('/terms'),
   providers: (params = {}) => req('/providers?' + new URLSearchParams(Object.entries(params).filter(([, v]) => v))),

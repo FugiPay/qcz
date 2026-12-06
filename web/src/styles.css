@@ -313,3 +313,15 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; } fieldset.plai
 .team-row { grid-template-columns: 2fr 1.4fr auto auto; } .how-adds { margin-top: 8px; font-size: .9rem; } .how-adds ul { padding-left: 20px; }
 .row-actions.nowrap { flex-wrap: nowrap; align-items: center; }
 @media (max-width: 720px) { .team-row { grid-template-columns: 1fr; } }
+
+/* ratings, price guide, work photos */
+.stars { color: #f5a623; letter-spacing: 1px; white-space: nowrap; } .stars i { color: #d9d9d9; font-style: normal; } .stars small { color: var(--muted, #667); letter-spacing: 0; margin-left: 4px; }
+.rating-line { font-size: .95rem; }
+.work-photos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.work-photos img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); display: block; }
+.note.guide { background: #eef8ee; border-color: #bfe0bf; }
+.rate-card { text-align: center; } .rate-card form { text-align: left; } .rate-card .tick { margin: 0 auto 8px; }
+.star-pick { display: flex; justify-content: center; gap: 6px; margin: 12px 0 2px; }
+.star-pick button { background: none; border: 0; font-size: 2.6rem; line-height: 1; color: #d9d9d9; cursor: pointer; padding: 2px 4px; } .star-pick button.on { color: #f5a623; }
+.photo-admin { display: flex; gap: 10px; flex-wrap: wrap; } .photo-admin .kyc-img img { opacity: 1; } .photo-admin .hidden-photo img { opacity: .4; }
+.pill-low { background: #fde8e8; color: #a11; }
