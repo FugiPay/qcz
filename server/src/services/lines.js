@@ -15,7 +15,7 @@ export async function ensureDefaults() {
 }
 
 export const getLines = (all = false) => ServiceLine.find(all ? {} : { active: true }).sort('order').lean();
-export const getTowns = () => Town.find().sort({ status: 1, name: 1 }).lean();
+export const getTowns = () => Town.find({ hidden: { $ne: true } }).sort({ status: 1, name: 1 }).lean();
 export const townNames = async () => (await getTowns()).map((t) => t.name);
 
 export const findSub = (line, name) => line?.subServices?.find((s) => s.name === name && s.active !== false);

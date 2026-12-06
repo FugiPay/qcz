@@ -12,8 +12,7 @@ const TABS = [
       'The K5 booking fee confirms genuine requests and covers dispatch matching on qczambia.web.app. Zero-Loss Rollover Guarantee: If QCZ is unable to match your request with an available provider, your K5 automatically rolls over as a credit toward your next booking—you never lose your K5!']],
     ['How do I pay for the actual job, ride, or rental?', [
       'You negotiate and pay the actual service, transport, or rental fee directly to the service provider upon satisfactory completion. QCZ does not hold job money in escrow—your K5 on the app is strictly the connecting fee.']],
-    ['What services and towns do you cover?', [
-      'We cover 6 main categories (43 sub-services): 01. Artisans (plumbers, boreholes, geysers, electrical, solar, generators, welding, carpentry, appliance/AC, masonry/painting, mobile mechanics, DSTV/CCTV, fumigation), 02. Domestic Help (maids, nannies, gardeners, caregivers, cooks), 03. Errands & Day Work (market errands, RTSA/PACRA/ZRA queuing, parcels, loading, laundry, yard cleanup, farm piecework), 04. Transport (intercity 7-seaters, early-morning gate pickups, local rides, motorbike taxi, bicycle delivery, local & out-of-town cargo), 05. House & Apartment (rentals K500+/mo, boarding houses, commercial, short-stay, sales), and 06. For Hire & Events (generators, PA/lighting, tents/chairs, catering warmers, portable toilets, vehicles). Active in Lusaka and Mazabuka, with nationwide expansion underway!']],
+    ['What services and towns do you cover?', 'LIVE'],
     ['Why are provider phone numbers hidden on the directory?', [
       'To protect both clients and verified workers from spam and unrecorded arrangements, provider phone numbers stay hidden until you submit a confirmed request on qczambia.web.app. Once matched, QCZ releases direct contact details to both parties.']],
   ] },
@@ -26,12 +25,7 @@ const TABS = [
       "4. Trade Certificate, Valid Driver's License, or Work/Asset Photos.",
       'Once approved, fund your prepaid lead wallet and start receiving confirmed client jobs!']],
     ['How much does it cost for providers to get leads?', [
-      'You only pay per confirmed client lead from a prepaid wallet—zero commission cuts on your earnings:',
-      '• Artisans: K30/lead (K60 min. = 2 leads) | Monthly: K75 (3), K200 (10), K300 (20)',
-      '• Domestic Help / Errands & Day Work: K5/worker lead (K20 min. = 4 leads) | Monthly: K50/mo (12)',
-      '• Transport: K5 (intercity seat/local ride/gate pickup/bicycle & motorbike delivery/local cargo), K15 (out-of-town cargo) | Wallets: K25 Bike, K30 Motorbike, K50 Gen, K100, K200 | Monthly: K60/mo Bike, K80/mo Motorbike',
-      '• House & Apartment: K50/lead (K100 min.) | Monthly: K250/mo',
-      '• For Hire & Events: K20/lead small event (K40 min.), K40/lead heavy (K80 min.) | Monthly: K250/mo (10)']],
+      'You only pay a small fee per confirmed client lead from a prepaid wallet—with zero commission cuts on your job earnings. Exact lead rates and flexible monthly packages for your service category are shown during provider registration and upon KYC approval.']],
     ['Do my wallet credits or monthly bundle leads expire at month-end?', [
       'No—never! All unused prepaid wallet balances and unused monthly bundle leads roll over automatically at month-end. If your balance hits K0, dispatches simply pause until you top up again.']],
     ['What is the 3-Strike Accountability Policy?', [
@@ -52,7 +46,21 @@ const TABS = [
   ] },
 ];
 
-export default function Faq() {
+// Services and towns come from the staff dashboard, so this answer never goes out of date.
+function coverage(meta) {
+  if (!meta) return ['We cover several service categories across Zambia. Open the Request page to see the full list.'];
+  const cats = meta.categories;
+  const subs = cats.reduce((n, c) => n + c.services.length, 0);
+  const towns = meta.towns.filter((t) => t.status === 'active').map((t) => t.name);
+  const list = (a) => (a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}` : a[0] || 'selected towns');
+  return [
+    `We cover ${cats.length} main categories (${subs} sub-services):`,
+    ...cats.map((c, i) => `${String(i + 1).padStart(2, '0')}. ${c.name}: ${c.services.join(', ')}`),
+    `Active in ${list(towns)}${meta.towns.some((t) => t.status === 'coming_soon') ? ', with more towns launching soon!' : '.'}`,
+  ];
+}
+
+export default function Faq({ meta }) {
   const [tab, setTab] = useState('clients');
   const [open, setOpen] = useState(null);
   const cur = TABS.find((t) => t.id === tab);
@@ -63,12 +71,12 @@ export default function Faq() {
         {TABS.map((t) => <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? 'on' : ''} onClick={() => { setTab(t.id); setOpen(null); }}>{t.label}</button>)}
       </div>
       <div className="acc">
-        {cur.items.map(([q, lines], i) => (
+        {cur.items.map(([q, raw], i) => { const lines = raw === 'LIVE' ? coverage(meta) : raw; return (
           <div key={q} className={`acc-item${open === i ? ' open' : ''}`}>
             <button className="acc-q" aria-expanded={open === i} onClick={() => setOpen(open === i ? null : i)}><span>{q}</span><b>{open === i ? '−' : '+'}</b></button>
             {open === i && <div className="acc-a">{lines.map((l, k) => <p key={k} className={l.startsWith('• ') ? 'bul' : ''}>{l}</p>)}</div>}
           </div>
-        ))}
+        ); })}
       </div>
       <div className="note">
         <strong>Still need help?</strong>

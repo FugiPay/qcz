@@ -18,6 +18,16 @@ function Modal({ title, onClose, children, wide }) {
   );
 }
 
+// WhatsApp welcome message sent after ID approval, with this provider's live rates from Service lines & rates
+function WelcomeButton({ p, meta }) {
+  const line = meta.categories.find((c) => c.id === p.category);
+  if (!line) return null;
+  const unit = { seat: 'per seat', worker: 'per worker' }[line.unit] || 'per lead';
+  const plans = (line.plans || []).filter((x) => x.online !== false && (!x.scope?.length || x.scope.some((s) => (p.services || []).includes(s))));
+  const msg = `Welcome to Quick Connect Zambia, ${p.fullName.split(' ')[0]}! Your ID check is approved and you are now verified.\n\nYour rates for ${line.name}: ${money(line.leadPrice)} ${unit} for each confirmed client lead (minimum wallet top-up ${money(line.walletMin)}).${plans.length ? `\nMonthly packages: ${plans.map((x) => `${x.name} ${money(x.price)}${x.leads ? ` (${x.leads} leads)` : ''}`).join(', ')}.` : ''}\n\nWallet balances and bundle leads never expire. To top up, go to qczambia.web.app/#wallet. QCZ takes no commission from your job earnings.`;
+  return <a className="btn btn-sm btn-wa" target="_blank" rel="noreferrer" href={`${waLink(p.phone)}?text=${encodeURIComponent(msg)}`}>Send welcome message with rates</a>;
+}
+
 // ---------- provider: wallet, strikes, KYC
 function ProviderModal({ provider, meta, token, onClose, onChanged }) {
   const [p, setP] = useState(provider);
@@ -61,6 +71,7 @@ function ProviderModal({ provider, meta, token, onClose, onChanged }) {
       </details>
 
       <h4>Verification and status</h4>
+      {p.status === 'verified' && <WelcomeButton p={p} meta={meta} />}
       <div className="row-actions">
         <select className={`status s-${p.status}`} value={p.status} onChange={(e) => run(() => api.patchProvider(token, p._id, { status: e.target.value }))}>
           {meta.providerStatuses.map((s) => <option key={s}>{s}</option>)}
@@ -90,6 +101,7 @@ function ProviderModal({ provider, meta, token, onClose, onChanged }) {
       <small>1st strike: warning. 2nd: 7-day suspension. 3rd: permanent delisting and wallet forfeited.</small>
 
       {err && <p className="error">{err}</p>}
+      <div className="row-actions"><button className="link-danger" onClick={() => { if (window.confirm(`Permanently remove ${provName(p)} and their ID documents? This cannot be undone. To keep a record, set the status to delisted instead.`)) run(async () => { await api.delProvider(token, p._id); onClose(); }); }}>Remove provider permanently</button></div>
       <h4>Payment history</h4>
       {!ledger.length && <p className="muted">Nothing yet.</p>}
       <ul className="ledger">{ledger.map((x) => <li key={x._id}><span>{fmtDate(x.createdAt)}</span><span>{x.kind}{x.note ? `: ${x.note}` : ''}</span><strong>{x.amount ? money(x.amount) : ''}{x.walletDelta ? ` ${x.walletDelta > 0 ? '+' : ''}${money(x.walletDelta)}` : ''}{x.leadsDelta ? ` ${x.leadsDelta > 0 ? '+' : ''}${x.leadsDelta} leads` : ''}</strong></li>)}</ul>
@@ -127,7 +139,7 @@ function ProviderEditor({ provider, meta, token, onClose, onSaved }) {
         <label>Alt phone<input value={f.altPhone || ''} onChange={set('altPhone')} /><E k="altPhone" /></label>
         <label>Town<select value={f.city} onChange={set('city')}><option value="">Choose…</option>{meta.towns.map((t) => <option key={t._id}>{t.name}</option>)}</select><E k="city" /></label>
         <label>Area<input value={f.area} onChange={set('area')} /><E k="area" /></label>
-        <label>NRC number<input value={f.nrc || ''} onChange={set('nrc')} /></label>
+        <label>NRC number *<input value={f.nrc || ''} onChange={set('nrc')} /><E k="nrc" /></label>
         <label>Years of experience<input type="number" min="0" value={f.experienceYears || ''} onChange={set('experienceYears')} /></label>
         <label>Mobile Money network<select value={f.momoNetwork || ''} onChange={set('momoNetwork')}><option value="">None</option>{meta.momoNetworks.map((n) => <option key={n}>{n}</option>)}</select><E k="momoNetwork" /></label>
         <label>Mobile Money number<input value={f.momoNumber || ''} onChange={set('momoNumber')} /><E k="momoNumber" /></label>
@@ -169,7 +181,7 @@ function PlansEditor({ line, token, onSaved }) {
   );
 }
 
-function LineCard({ line, token, onSaved, onErr }) {
+function LineCard({ line, token, onSaved, onErr, canEdit }) {
   const [v, setV] = useState({ leadPrice: line.leadPrice, walletMin: line.walletMin, unit: line.unit });
   const [sub, setSub] = useState({ name: '', hint: '' });
   const [open, setOpen] = useState(false);
@@ -177,6 +189,8 @@ function LineCard({ line, token, onSaved, onErr }) {
   return (
     <article className="card line-card">
       <div className="admin-head"><h3>{line.icon} {line.name} {!line.active && <span className="pill">Hidden</span>}</h3><button className="btn btn-light btn-sm" onClick={() => setOpen(!open)}>{open ? 'Hide details' : 'Edit'}</button></div>
+      {!canEdit && <p className="hint">Only a Top-Level Admin can change prices.</p>}
+      <fieldset disabled={!canEdit} className="plain">
       <div className="row3">
         <label>Lead price (K)<input type="number" min="0" value={v.leadPrice} onChange={(e) => setV({ ...v, leadPrice: e.target.value })} /></label>
         <label>Min wallet top-up (K)<input type="number" min="0" value={v.walletMin} onChange={(e) => setV({ ...v, walletMin: e.target.value })} /></label>
@@ -186,7 +200,8 @@ function LineCard({ line, token, onSaved, onErr }) {
         <button className="btn btn-sm" onClick={() => go(() => api.patchLine(token, line._id, v))}>Save rates</button>
         <button className="btn btn-sm btn-light" onClick={() => go(() => api.patchLine(token, line._id, { active: !line.active }))}>{line.active ? 'Hide from public' : 'Show to public'}</button>
       </div>
-      {open && (
+      </fieldset>
+      {open && canEdit && (
         <>
           <PlansEditor line={line} token={token} onSaved={onSaved} />
           <b>Sub-services</b>
@@ -206,7 +221,7 @@ function LineCard({ line, token, onSaved, onErr }) {
   );
 }
 
-function LinesTab({ token, reloadMeta }) {
+function LinesTab({ token, reloadMeta, canEdit }) {
   const [lines, setLines] = useState([]); const [err, setErr] = useState('');
   const [nl, setNl] = useState({ name: '', icon: '', leadPrice: '', walletMin: '' });
   const load = useCallback(() => api.lines(token).then(setLines).catch((e) => setErr(e.message)), [token]);
@@ -219,41 +234,142 @@ function LinesTab({ token, reloadMeta }) {
   return (
     <div>
       {err && <p className="error">{err}</p>}
-      <form className="card row4" onSubmit={add}>
+      {canEdit && <form className="card row4" onSubmit={add}>
         <input placeholder="New service line name" value={nl.name} onChange={(e) => setNl({ ...nl, name: e.target.value })} />
         <input placeholder="Icon (emoji)" value={nl.icon} onChange={(e) => setNl({ ...nl, icon: e.target.value })} />
         <input type="number" placeholder="Lead price K" value={nl.leadPrice} onChange={(e) => setNl({ ...nl, leadPrice: e.target.value })} />
-        <button className="btn btn-sm" disabled={!nl.name.trim()}>Add service line</button>
-      </form>
-      <div className="lines-grid">{lines.map((l) => <LineCard key={l._id} line={l} token={token} onSaved={saved} onErr={setErr} />)}</div>
+        <button className="btn btn-sm" disabled={!nl.name.trim()}>+ Add service line</button>
+      </form>}
+      <div className="lines-grid">{lines.map((l) => <LineCard key={l._id} line={l} token={token} onSaved={saved} onErr={setErr} canEdit={canEdit} />)}</div>
     </div>
   );
 }
 
 // ---------- towns
-function TownsTab({ token, reloadMeta }) {
+function TownsTab({ token, reloadMeta, canEdit }) {
   const [towns, setTowns] = useState([]); const [err, setErr] = useState(''); const [name, setName] = useState('');
   const load = useCallback(() => api.towns(token).then(setTowns).catch((e) => setErr(e.message)), [token]);
   useEffect(() => { load(); }, [load]);
   const upd = async (t, body) => { try { setErr(''); const d = await api.patchTown(token, t._id, body); setTowns((ts) => ts.map((x) => (x._id === d._id ? d : x))); reloadMeta(); } catch (e) { setErr(e.message); } };
+  const remove = async (t) => { if (!window.confirm(`Delete ${t.name}? This cannot be undone.`)) return; try { setErr(''); await api.delTown(token, t._id); setTowns((ts) => ts.filter((x) => x._id !== t._id)); reloadMeta(); } catch (e) { setErr(e.message); } };
   async function add(e) { e.preventDefault(); try { setErr(''); const d = await api.addTown(token, { name }); setTowns([...towns, d]); setName(''); reloadMeta(); } catch (e2) { setErr(e2.message); } }
   return (
     <div className="card">
       {err && <p className="error">{err}</p>}
-      <p className="muted">Active towns take requests and show providers. Coming Soon towns show the "Launching Soon" message. Boarding house Min–Max rates show to clients booking a boarding house in that town.</p>
+      <p className="muted">Active towns take client requests. Coming Soon towns let providers register and upload ID early, but clients cannot request there yet. Hidden towns disappear from the whole public site. Local areas show as suggestions in the forms.</p>
+      {!canEdit && <p className="hint">Only a Top-Level Admin can change towns.</p>}
+      <fieldset disabled={!canEdit} className="plain">
       <div className="rows">
         {towns.map((t) => (
-          <div key={t._id} className="town-row">
-            <strong>{t.name}</strong>
-            <select className={`status ${t.status === 'active' ? 's-matched' : 's-new'}`} value={t.status} onChange={(e) => upd(t, { status: e.target.value })}>
-              <option value="active">Active</option><option value="coming_soon">Coming Soon</option>
-            </select>
-            <label>Boarding min K<input type="number" min="0" defaultValue={t.boardingMin ?? ''} onBlur={(e) => String(t.boardingMin ?? '') !== e.target.value && upd(t, { boardingMin: e.target.value })} /></label>
-            <label>max K<input type="number" min="0" defaultValue={t.boardingMax ?? ''} onBlur={(e) => String(t.boardingMax ?? '') !== e.target.value && upd(t, { boardingMax: e.target.value })} /></label>
+          <div key={t._id} className={`town-card${t.hidden ? ' is-hidden' : ''}`}>
+            <div className="town-row">
+              <strong>{t.name}{t.hidden ? ' (hidden)' : ''}</strong>
+              <select className={`status ${t.status === 'active' ? 's-matched' : 's-new'}`} value={t.status} onChange={(e) => upd(t, { status: e.target.value })}>
+                <option value="active">Active</option><option value="coming_soon">Coming Soon</option>
+              </select>
+              <label>Boarding min K<input type="number" min="0" defaultValue={t.boardingMin ?? ''} onBlur={(e) => String(t.boardingMin ?? '') !== e.target.value && upd(t, { boardingMin: e.target.value })} /></label>
+              <label>max K<input type="number" min="0" defaultValue={t.boardingMax ?? ''} onBlur={(e) => String(t.boardingMax ?? '') !== e.target.value && upd(t, { boardingMax: e.target.value })} /></label>
+            </div>
+            <label className="areas">Local areas / compounds (one per line)
+              <textarea rows={2} defaultValue={(t.areas || []).join('\n')} onBlur={(e) => { const v = e.target.value.split('\n').map((x) => x.trim()).filter(Boolean); if (v.join('|') !== (t.areas || []).join('|')) upd(t, { areas: v }); }} />
+            </label>
+            <div className="row-actions">
+              <button className="btn btn-sm btn-light" onClick={() => upd(t, { hidden: !t.hidden })}>{t.hidden ? 'Show town' : 'Hide town'}</button>
+              <button className="link-danger" onClick={() => remove(t)}>Delete (unused towns only)</button>
+            </div>
           </div>
         ))}
       </div>
-      <form className="row2" onSubmit={add}><input placeholder="Add a town" value={name} onChange={(e) => setName(e.target.value)} /><button className="btn btn-sm" disabled={!name.trim()}>Add town</button></form>
+      <form className="row2" onSubmit={add}><input placeholder="Add a town" value={name} onChange={(e) => setName(e.target.value)} /><button className="btn btn-sm" disabled={!name.trim()}>+ Add town</button></form>
+      </fieldset>
+    </div>
+  );
+}
+
+// ---------- team logins
+const ROLE_NAMES = { admin: 'Top-Level Admin', manager: 'Operations Manager', dispatcher: 'Staff / Dispatcher' };
+function TeamTab({ token, me }) {
+  const [list, setList] = useState([]); const [err, setErr] = useState('');
+  const [f, setF] = useState({ name: '', email: '', password: '', role: 'dispatcher' }); const [errs, setErrs] = useState({});
+  const load = useCallback(() => api.staff(token).then(setList).catch((e) => setErr(e.message)), [token]);
+  useEffect(() => { load(); }, [load]);
+  const upd = async (s, body) => { try { setErr(''); const d = await api.patchStaff(token, s._id, body); setList((l) => l.map((x) => (x._id === d._id ? d : x))); } catch (e) { setErr(e.message); } };
+  async function add(e) {
+    e.preventDefault(); setErrs({}); setErr('');
+    try { const d = await api.addStaff(token, f); setList([...list, d]); setF({ name: '', email: '', password: '', role: 'dispatcher' }); } catch (e2) { setErrs(e2.errors || {}); setErr(e2.errors ? '' : e2.message); }
+  }
+  return (
+    <div>
+      {err && <p className="error">{err}</p>}
+      <div className="card">
+        <p className="muted">Access levels: <b>Top-Level Admin</b> (everything, including prices, towns, money totals and staff logins), <b>Operations Manager</b> (ID checks, strikes, wallet top-ups, K5 credits, banner; cannot change prices or admins), <b>Staff / Dispatcher</b> (view requests, update status, match jobs; no prices, wallets, ID photos or company money).</p>
+        <div className="rows">
+          {list.map((s) => (
+            <div key={s._id} className="town-row team-row">
+              <strong>{s.name}<small className="muted"> {s.email}</small></strong>
+              <select value={s.role} onChange={(e) => upd(s, { role: e.target.value })}>{Object.entries(ROLE_NAMES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+              <span className={`pill ${s.active ? 'pill-ok' : ''}`}>{s.active ? 'Active' : 'Switched off'}</span>
+              <div className="row-actions">
+                <button className="btn btn-sm btn-light" onClick={() => { const p = window.prompt(`New password for ${s.name} (at least 8 characters)`); if (p) upd(s, { password: p }); }}>Reset password</button>
+                <button className="link-danger" onClick={() => upd(s, { active: !s.active })}>{s.active ? 'Switch off' : 'Switch on'}</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+      <form className="card modal-form" onSubmit={add}>
+        <h4>Add a team member</h4>
+        <label>Name<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />{errs.name && <span className="error">{errs.name}</span>}</label>
+        <label>Email (their login)<input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />{errs.email && <span className="error">{errs.email}</span>}</label>
+        <label>Temporary password<input type="text" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />{errs.password && <span className="error">{errs.password}</span>}</label>
+        <label>Access level<select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}>{Object.entries(ROLE_NAMES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+        <button className="btn">Add team member</button>
+      </form>
+    </div>
+  );
+}
+
+// ---------- activity history
+function ActivityTab({ token }) {
+  const [rows, setRows] = useState([]); const [staff, setStaff] = useState([]); const [who, setWho] = useState(''); const [err, setErr] = useState('');
+  useEffect(() => { api.staff(token).then(setStaff).catch(() => {}); }, [token]);
+  useEffect(() => { api.activity(token, who).then(setRows).catch((e) => setErr(e.message)); }, [token, who]);
+  return (
+    <div className="card">
+      <div className="toolbar"><select value={who} onChange={(e) => setWho(e.target.value)}><option value="">Everyone</option>{staff.map((s) => <option key={s._id} value={s._id}>{s.name}</option>)}</select></div>
+      {err && <p className="error">{err}</p>}
+      <ul className="ledger">{rows.map((r) => <li key={r._id}><span>{when(r.at)}</span><span><b>{r.staffName}</b> · {r.action}{r.target ? ` · ${r.target}` : ''}{r.detail ? ` (${r.detail})` : ''}</span></li>)}</ul>
+      {!rows.length && !err && <p className="muted">No activity yet.</p>}
+    </div>
+  );
+}
+
+// ---------- homepage banner and downloads
+function SettingsTab({ token, isAdmin }) {
+  const [b, setB] = useState({ on: false, text: '' }); const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
+  useEffect(() => { api.banner(token).then(setB).catch((e) => setErr(e.message)); }, [token]);
+  const save = async () => { try { setErr(''); setB(await api.saveBanner(token, b)); setMsg('Saved. The public homepage now shows this.'); } catch (e) { setErr(e.message); } };
+  const dl = async (what) => { try { setErr(''); await api.download(token, what); } catch (e) { setErr(e.message); } };
+  return (
+    <div>
+      {err && <p className="error">{err}</p>}
+      <div className="card modal-form">
+        <h4>Homepage announcement banner</h4>
+        <p className="muted">Shows on every public page, above the content. For promos, provider recruitment or notices.</p>
+        <label className="check"><input type="checkbox" checked={b.on} onChange={(e) => { setB({ ...b, on: e.target.checked }); setMsg(''); }} /><span>Show the banner</span></label>
+        <label>Message<textarea rows={2} maxLength={300} value={b.text} onChange={(e) => { setB({ ...b, text: e.target.value }); setMsg(''); }} placeholder="e.g. Plumbers wanted in Mazabuka: join free and get verified this week." /></label>
+        <button className="btn btn-sm" onClick={save}>Save banner</button>{msg && <span className="muted"> {msg}</span>}
+      </div>
+      <div className="card">
+        <h4>Download spreadsheets</h4>
+        <p className="muted">CSV files open in Excel and Google Sheets. Use them as a backup copy of your records.</p>
+        <div className="row-actions">
+          <button className="btn btn-sm" onClick={() => dl('requests')}>Requests</button>
+          <button className="btn btn-sm" onClick={() => dl('providers')}>Providers</button>
+          {isAdmin && <button className="btn btn-sm" onClick={() => dl('payments')}>Money records</button>}
+        </div>
+        <p className="hint">Database backups: ask your host to turn on automatic daily backups (see the README). These downloads are an extra safety copy.</p>
+      </div>
     </div>
   );
 }
@@ -261,6 +377,8 @@ function TownsTab({ token, reloadMeta }) {
 // ---------- main
 export default function Admin({ meta, reloadMeta = () => {} }) {
   const [token, setToken] = useState(() => sessionStorage.getItem('qcz_token') || '');
+  const [me, setMe] = useState(() => { try { return JSON.parse(sessionStorage.getItem('qcz_me')) || null; } catch { return null; } });
+  const [email, setEmail] = useState('');
   const [pw, setPw] = useState('');
   const [tab, setTab] = useState('requests');
   const [requests, setRequests] = useState([]);
@@ -274,9 +392,9 @@ export default function Admin({ meta, reloadMeta = () => {} }) {
 
   const load = useCallback(async () => {
     try {
-      const [r, p, s] = await Promise.all([api.adminRequests(token), api.adminProviders(token), api.summary(token)]);
+      const [r, p, s] = await Promise.all([api.adminRequests(token), api.adminProviders(token), api.summary(token).catch((e) => { if (e.status === 401) throw e; return null; })]);
       setRequests(r); setProviders(p); setSummary(s); setErr('');
-    } catch (e) { if (e.status === 401) { sessionStorage.removeItem('qcz_token'); setToken(''); } setErr(e.message); }
+    } catch (e) { if (e.status === 401) { sessionStorage.removeItem('qcz_token'); sessionStorage.removeItem('qcz_me'); setToken(''); } setErr(e.message); }
   }, [token]);
   useEffect(() => { if (token) load(); }, [token, load]);
   useEffect(() => { if (!token) return undefined; const t = setInterval(load, 60000); return () => clearInterval(t); }, [token, load]);
@@ -284,7 +402,7 @@ export default function Admin({ meta, reloadMeta = () => {} }) {
 
   async function login(e) {
     e.preventDefault();
-    try { const { token: t } = await api.login(pw); sessionStorage.setItem('qcz_token', t); setToken(t); setErr(''); } catch (e2) { setErr(e2.message); }
+    try { const r = await api.login(email, pw); sessionStorage.setItem('qcz_token', r.token); sessionStorage.setItem('qcz_me', JSON.stringify(r.staff)); setToken(r.token); setMe(r.staff); setPw(''); setErr(''); } catch (e2) { setErr(e2.message); }
   }
   const guard = (fn) => async (...a) => { try { setErr(''); await fn(...a); } catch (e) { setErr(e.message); } };
   const patchReq = guard(async (row, body) => { const upd = await api.patchRequest(token, row._id, body); setRequests((rs) => rs.map((r) => (r._id === row._id ? { ...r, ...upd } : r))); });
@@ -298,6 +416,7 @@ export default function Admin({ meta, reloadMeta = () => {} }) {
   });
   const doUnmatch = guard(async (row) => { if (!window.confirm('Unmatch this request? The provider is refunded the lead.')) return; await api.unmatch(token, row._id); await load(); });
   const doUnmatched = guard(async (row) => {
+    if (!window.confirm(`Close this request and give ${row.fullName} a K5 credit? Use this only when no provider could be found.`)) return;
     const reason = window.prompt('No provider could be found. Reason (shown in the log):', 'No provider available');
     if (reason === null) return;
     await api.unmatched(token, row._id, reason); await load();
@@ -312,11 +431,16 @@ export default function Admin({ meta, reloadMeta = () => {} }) {
       (!t || [r.fullName, r.businessName, r.phone, r.city, r.area, r.service, r.description, ...(r.services || []), ...Object.values(r.details && typeof r.details === 'object' ? r.details : {})].join(' ').toLowerCase().includes(t)));
   }, [rows, q, statusFilter, catFilter, cityFilter]);
 
+  const role = me?.role || 'dispatcher';
+  const isAdmin = role === 'admin';
+  const senior = role === 'admin' || role === 'manager';
+
   if (!token)
     return (
       <form className="card login" onSubmit={login}>
-        <h2>Staff sign in</h2><p className="muted">Quick Connect Zambia staff only.</p>
-        <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="Password" autoFocus />
+        <h2>Staff sign in</h2><p className="muted">Quick Connect Zambia team only. Use your own email and password.</p>
+        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" autoComplete="username" autoFocus />
+        <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="Password" autoComplete="current-password" />
         {err && <p className="error">{err}</p>}
         <button className="btn">Sign in</button>
       </form>
@@ -382,11 +506,13 @@ export default function Admin({ meta, reloadMeta = () => {} }) {
           </div>
         ) : (
           <>
-            <select className={`status s-${r.status}`} value={r.status} onChange={(e) => patchReq(r, { status: e.target.value })}>
-              {['new', 'contacted'].map((s) => <option key={s} value={s}>{s}</option>)}
-            </select>
-            <button className="btn btn-sm" onClick={() => setMatching({ id: r._id, providerId: '' })}>Match to provider</button>
-            <button className="link-danger" onClick={() => doUnmatched(r)}>No provider found (credit K5)</button>
+            <div className="row-actions nowrap">
+              <select className={`status s-${r.status}`} value={r.status} onChange={(e) => patchReq(r, { status: e.target.value })}>
+                {['new', 'contacted'].map((s) => <option key={s} value={s}>{s}</option>)}
+              </select>
+              <button className="btn btn-sm" onClick={() => setMatching({ id: r._id, providerId: '' })}>Match to provider</button>
+            </div>
+            {senior && <button className="link-danger" onClick={() => doUnmatched(r)}>No provider found (credit K5)</button>}
           </>
         )}
       </div>
@@ -412,8 +538,10 @@ export default function Admin({ meta, reloadMeta = () => {} }) {
       <div className="rc-col rc-act">
         <span className={`status s-${p.status}`}>{p.status}</span>
         <div className="row-actions">
-          <button className="btn btn-sm" onClick={() => setProvView(p)}>Review / wallet</button>
-          <button className="btn btn-sm btn-light" onClick={() => setEditing(p)}>Edit</button>
+          {senior ? (<>
+            <button className="btn btn-sm" onClick={() => setProvView(p)}>Review / wallet</button>
+            <button className="btn btn-sm btn-light" onClick={() => setEditing(p)}>Edit</button>
+          </>) : <span className="hint">View only</span>}
         </div>
       </div>
     </article>
@@ -423,10 +551,10 @@ export default function Admin({ meta, reloadMeta = () => {} }) {
   return (
     <div className="admin">
       <div className="admin-head">
-        <div><h2>Staff dashboard</h2><span className="muted">Requests, providers, rates and towns</span></div>
+        <div><h2>Staff dashboard</h2><span className="muted">{me ? `${me.name} · ${ROLE_NAMES[me.role] || me.role}` : 'Requests, providers, rates and towns'}</span></div>
         <div className="row-actions">
           <button className="btn btn-light btn-sm" onClick={load}>Refresh</button>
-          <button className="btn btn-light btn-sm" onClick={() => { sessionStorage.removeItem('qcz_token'); setToken(''); }}>Sign out</button>
+          <button className="btn btn-light btn-sm" onClick={() => { sessionStorage.removeItem('qcz_token'); sessionStorage.removeItem('qcz_me'); setToken(''); }}>Sign out</button>
         </div>
       </div>
       {meta.alertsConfigured === false && <p className="note">WhatsApp / email alerts are not set up yet, so staff are not notified of new requests or 20-minute overdue requests. Add the alert settings on the server to turn them on. Until then, watch the "Over {meta.slaMinutes} min" box here.</p>}
@@ -435,16 +563,29 @@ export default function Admin({ meta, reloadMeta = () => {} }) {
       <div className="stat-groups">
         <div><h4 className="group-title">Needs attention</h4>
           <div className="stats">{attention.map(([label, n, fn]) => <button key={label} className={`stat warn${label.startsWith('Over') && n ? ' hot' : ''}`} onClick={fn}><span className="stat-n">{n}</span><span>{label}</span></button>)}</div></div>
-        <div><h4 className="group-title">Money</h4>
-          <div className="stats four">{revenue.map(([label, n]) => <div key={label} className="stat ok"><span className="stat-n">{n}</span><span>{label}</span></div>)}</div></div>
+        {summary && <div><h4 className="group-title">Money</h4>
+          <div className="stats four">{revenue.map(([label, n]) => <div key={label} className="stat ok"><span className="stat-n">{n}</span><span>{label}</span></div>)}</div>
+          <details className="how-adds">
+            <summary>How do these add up?</summary>
+            {summary.breakdown && (() => { const x = summary.breakdown; return (
+              <ul>
+                <li><b>Provider top-ups {money(summary.providerTopups)}</b> = wallet top-ups {money(x.walletTopups)} + bundles sold {money(x.bundlesSold)}.</li>
+                <li>Bundles buy leads, not wallet money, so they never show in "Provider wallets held".</li>
+                <li><b>Provider wallets held {money(summary.walletBalances)}</b> = wallet top-ups {money(x.walletTopups)} − lead fees used {money(x.leadFeesUsed)}{x.adjustments ? ` + staff adjustments ${money(x.adjustments)}` : ''}{x.forfeited ? ` − forfeited ${money(x.forfeited)}` : ''}{x.notInLedger ? ` + ${money(x.notInLedger)} with no payment record (test data)` : ''}.</li>
+                <li>Bundle leads left across all providers: {x.bundleLeadsLeft}.</li>
+              </ul>); })()}
+          </details></div>}
       </div>
 
       <div className="card admin-panel">
         <div className="seg">
           <button className={tab === 'requests' ? 'on' : ''} onClick={() => setTab('requests')}>Requests <b>{requests.length}</b></button>
           <button className={tab === 'providers' ? 'on' : ''} onClick={() => setTab('providers')}>Providers <b>{providers.length}</b></button>
-          <button className={tab === 'lines' ? 'on' : ''} onClick={() => setTab('lines')}>Service lines &amp; rates</button>
-          <button className={tab === 'towns' ? 'on' : ''} onClick={() => setTab('towns')}>Towns</button>
+          {senior && <button className={tab === 'lines' ? 'on' : ''} onClick={() => setTab('lines')}>Service lines &amp; rates</button>}
+          {senior && <button className={tab === 'towns' ? 'on' : ''} onClick={() => setTab('towns')}>Towns</button>}
+          {isAdmin && <button className={tab === 'team' ? 'on' : ''} onClick={() => setTab('team')}>Team</button>}
+          {senior && <button className={tab === 'activity' ? 'on' : ''} onClick={() => setTab('activity')}>Activity</button>}
+          {senior && <button className={tab === 'settings' ? 'on' : ''} onClick={() => setTab('settings')}>Banner &amp; downloads</button>}
         </div>
 
         {(tab === 'requests' || tab === 'providers') && (
@@ -454,7 +595,7 @@ export default function Admin({ meta, reloadMeta = () => {} }) {
               <select value={cityFilter} onChange={(e) => setCityFilter(e.target.value)}><option value="">All towns</option>{meta.towns.map((t) => <option key={t._id}>{t.name}</option>)}</select>
               <select value={catFilter} onChange={(e) => setCatFilter(e.target.value)}><option value="">All lines</option>{meta.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
               <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}><option value="">All statuses</option>{statuses.map((s) => <option key={s} value={s}>{s}</option>)}</select>
-              {tab === 'providers' && <button className="btn btn-sm" onClick={() => setEditing(null)}>+ Add provider</button>}
+              {tab === 'providers' && senior && <button className="btn btn-sm" onClick={() => setEditing(null)}>+ Add provider</button>}
             </div>
             <div className="result-bar"><span>{filtered.length} {filtered.length === 1 ? 'result' : 'results'}</span>{filtersOn && <button className="link-btn" onClick={clearFilters}>Clear filters</button>}</div>
             {err && <p className="error">{err}</p>}
@@ -464,8 +605,11 @@ export default function Admin({ meta, reloadMeta = () => {} }) {
             </div>
           </>
         )}
-        {tab === 'lines' && <LinesTab token={token} reloadMeta={reloadMeta} />}
-        {tab === 'towns' && <TownsTab token={token} reloadMeta={reloadMeta} />}
+        {tab === 'lines' && senior && <LinesTab token={token} reloadMeta={reloadMeta} canEdit={isAdmin} />}
+        {tab === 'towns' && senior && <TownsTab token={token} reloadMeta={reloadMeta} canEdit={isAdmin} />}
+        {tab === 'team' && isAdmin && <TeamTab token={token} me={me} />}
+        {tab === 'activity' && senior && <ActivityTab token={token} />}
+        {tab === 'settings' && senior && <SettingsTab token={token} isAdmin={isAdmin} />}
       </div>
 
       {provView && <ProviderModal provider={provView} meta={meta} token={token} onClose={() => { setProvView(null); load(); }} onChanged={(upd) => setProviders((ps) => ps.map((p) => (p._id === upd._id ? { ...p, ...upd } : p)))} />}

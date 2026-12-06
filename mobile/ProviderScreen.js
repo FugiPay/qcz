@@ -96,8 +96,9 @@ export default function ProviderScreen({ meta }) {
       <Field label="Business / trading name (optional)"><Input value={f.businessName} onChangeText={set('businessName')} /></Field>
       <Field label="Primary WhatsApp number *" error={errors.phone}><Input keyboardType="phone-pad" value={f.phone} onChangeText={set('phone')} /></Field>
       <Field label="Alternative phone (optional)" error={errors.altPhone}><Input keyboardType="phone-pad" value={f.altPhone} onChangeText={set('altPhone')} /></Field>
-      <Field label="Town / City you work in *" error={errors.city}><Select value={f.city} onChange={set('city')} options={meta.towns.map((t) => t.name)} placeholder="Choose your town…" /></Field>
+      <Field label="Town / City you work in *" error={errors.city}><Select value={f.city} onChange={set('city')} options={meta.towns.map((t) => t.name)} placeholder="Choose your town (including launching-soon towns)…" /></Field>
       <Field label="Area / neighbourhood *" error={errors.area}><Input value={f.area} onChangeText={set('area')} placeholder="e.g. Kaonga, Kabulonga" /></Field>
+      <Field label="NRC number *" hint="Type it exactly as on your NRC card." error={errors.nrc}><Input value={f.nrc} onChangeText={set('nrc')} placeholder="000000/00/1" /></Field>
       <Field label="Years of experience (optional)"><Input keyboardType="number-pad" value={f.experienceYears} onChangeText={set('experienceYears')} /></Field>
 
       <Text style={{ fontSize: 18, fontWeight: '800', marginVertical: 8 }}>ID verification (KYC)</Text>

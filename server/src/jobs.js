@@ -1,6 +1,6 @@
 import Request from './models/Request.js';
 import { SLA_MINUTES } from './meta.js';
-import { slaStart } from './hours.js';
+import { isOverdue } from './hours.js';
 import { alertStaff } from './services/notify.js';
 
 // Runs every minute:
@@ -11,7 +11,7 @@ export function startJobs() {
     try {
       const open = await Request.find({ status: 'new', slaAlertSent: false }).limit(200);
       for (const r of open) {
-        if (Date.now() - slaStart(r.createdAt, r.category).getTime() < SLA_MINUTES * 60000) continue;
+        if (!isOverdue(r, SLA_MINUTES)) continue;
         r.slaAlertSent = true;
         await r.save();
         alertStaff('QCZ request UNMATCHED for 20+ minutes', `${r.service} in ${r.area}, ${r.city || ''}\n${r.fullName} · ${r.phone}\nMatch a provider in the dashboard now.`);

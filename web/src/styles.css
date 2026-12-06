@@ -306,3 +306,10 @@ td .btn-sm { margin-top: 0; }
 .acc-a { padding: 0 18px 16px; }
 .acc-a p { margin: 6px 0; } .acc-a p.bul { padding-left: 4px; }
 .faq .seg { flex-wrap: wrap; }
+.promo-banner { background: #0a4f66; color: #fff; padding: 10px 0; text-align: center; font-weight: 600; font-size: .95rem; }
+fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; } fieldset.plain:disabled { opacity: .65; }
+.town-card { border-bottom: 1px solid var(--line); padding: 10px 0 14px; display: grid; gap: 8px; } .town-card.is-hidden { opacity: .6; }
+.town-card .town-row { border: 0; padding: 0; } .areas { display: grid; gap: 4px; font-size: .8rem; font-weight: 600; }
+.team-row { grid-template-columns: 2fr 1.4fr auto auto; } .how-adds { margin-top: 8px; font-size: .9rem; } .how-adds ul { padding-left: 20px; }
+.row-actions.nowrap { flex-wrap: nowrap; align-items: center; }
+@media (max-width: 720px) { .team-row { grid-template-columns: 1fr; } }

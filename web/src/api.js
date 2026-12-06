@@ -26,7 +26,22 @@ export const api = {
   walletPay: (b) => req('/pay/wallet', { method: 'POST', body: JSON.stringify(b) }),
   verifyPayment: (qs) => req('/pay/verify?' + qs),
   // admin
-  login: (password) => req('/admin/login', { method: 'POST', body: JSON.stringify({ password }) }),
+  login: (email, password) => req('/admin/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
+  me: (t) => get('/admin/me', t),
+  staff: (t) => get('/admin/staff', t),
+  addStaff: (t, b) => post('/admin/staff', t, b),
+  patchStaff: (t, id, b) => patch(`/admin/staff/${id}`, t, b),
+  activity: (t, staff) => get('/admin/activity' + (staff ? `?staff=${staff}` : ''), t),
+  banner: (t) => get('/admin/banner', t),
+  saveBanner: (t, b) => put('/admin/banner', t, b),
+  delProvider: (t, id) => del(`/admin/providers/${id}`, t),
+  delTown: (t, id) => del(`/admin/towns/${id}`, t),
+  // downloads a CSV with the login token (a plain link cannot send it)
+  download: async (t, what) => {
+    const res = await fetch(`${BASE}/admin/export/${what}`, { headers: authH(t) });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Download failed');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(await res.blob()); a.download = `qcz-${what}.csv`; a.click(); URL.revokeObjectURL(a.href);
+  },
   adminRequests: (t) => get('/admin/requests', t),
   adminProviders: (t) => get('/admin/providers', t),
   summary: (t) => get('/admin/summary', t),

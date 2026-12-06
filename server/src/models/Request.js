@@ -24,6 +24,7 @@ const schema = new mongoose.Schema(
     bookingStatus: { type: String, enum: ['pending', 'paid', 'credit', 'unpaid'], default: 'pending' },
     creditIssued: { type: Boolean, default: false },
     unmatchedReason: String,
+    submittedAt: Date, // when the booking fee was paid; the 20-minute clock starts here
     slaAlertSent: { type: Boolean, default: false },
     // legacy (K100 model)
     connectionFee: { type: Number, default: 0 },

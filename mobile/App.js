@@ -42,6 +42,7 @@ export default function App() {
           <Tab id="provider" label="Join" />
         </View>
       </View>
+      {meta?.banner ? <View style={{ backgroundColor: colors.brand, padding: 10 }}><Text style={{ color: '#fff', textAlign: 'center', fontWeight: '600' }}>{meta.banner.text}</Text></View> : null}
       <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ padding: 16 }} keyboardShouldPersistTaps="handled">
         {err ? (
           <View><Text style={{ color: '#b42318', marginBottom: 8 }}>{err}</Text><Button title="Retry" onPress={load} /></View>

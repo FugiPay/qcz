@@ -8,11 +8,12 @@ const lineOf = (meta, service) => meta.categories.find((c) => c.services.include
 
 export default function ClientForm({ meta, prefill = {} }) {
   const fee = money(meta.billing.bookingFee);
+  const active = meta.towns.filter((t) => t.status === 'active');
   const [category, setCategory] = useState(prefill.category || lineOf(meta, prefill.service));
   const [f, setF] = useState({
     ...empty,
     service: prefill.service && lineOf(meta, prefill.service) ? prefill.service : '',
-    city: [prefill.city, savedCity()].find((c) => c && meta.towns.some((t) => t.name === c)) || '',
+    city: [prefill.city, savedCity()].find((c) => c && active.some((t) => t.name === c)) || '',
   });
   const [details, setDetails] = useState({});
   const [artisan, setArtisan] = useState(prefill.provider ? { id: prefill.provider, name: prefill.providerName || 'selected provider' } : null);
@@ -86,11 +87,10 @@ export default function ClientForm({ meta, prefill = {} }) {
         <Field label="Town / City *" error={errors.city}>
           <select value={f.city} onChange={set('city')}>
             <option value="">Choose your town…</option>
-            {meta.towns.map((t) => <option key={t._id} value={t.name}>{t.name}</option>)}
+            {active.map((t) => <option key={t._id} value={t.name}>{t.name}</option>)}
           </select>
         </Field>
-        {town?.status === 'coming_soon' && <p className="hint">QCZ is launching in {town.name}. Submit your request and our dispatch desk will do its best to connect you.</p>}
-        <Field label="Area / Landmark *" error={errors.area}><input value={f.area} onChange={set('area')} placeholder="e.g. Near the Main Market, House 12" /></Field>
+        <Field label="Area / Landmark *" error={errors.area}><input list="areas" value={f.area} onChange={set('area')} placeholder="e.g. Near the Main Market, House 12" /><datalist id="areas">{(town?.areas || []).map((a) => <option key={a} value={a} />)}</datalist></Field>
       </Section>
 
       <Section title="3. Your contact details">

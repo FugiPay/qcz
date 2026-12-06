@@ -79,10 +79,10 @@ export default function ProviderForm({ meta }) {
         <Field label="Town / City you work in *" error={errors.city}>
           <select value={f.city} onChange={set('city')}>
             <option value="">Choose your town…</option>
-            {meta.towns.map((t) => <option key={t._id} value={t.name}>{t.name}</option>)}
+            {meta.towns.map((t) => <option key={t._id} value={t.name}>{t.name}{t.status === 'coming_soon' ? ' (launching soon)' : ''}</option>)}
           </select>
         </Field>
-        <Field label="Area / neighbourhood *" error={errors.area}><input value={f.area} onChange={set('area')} placeholder="e.g. Kaonga, Kabulonga, Riverside" /></Field>
+        <Field label="Area / neighbourhood *" error={errors.area}><input list="areas" value={f.area} onChange={set('area')} placeholder="e.g. Kaonga, Kabulonga, Riverside" /><datalist id="areas">{(meta.towns.find((t) => t.name === f.city)?.areas || []).map((a) => <option key={a} value={a} />)}</datalist></Field>
         <Field label="Years of experience (optional)"><input type="number" min="0" value={f.experienceYears} onChange={set('experienceYears')} /></Field>
       </Section>
 
@@ -102,7 +102,7 @@ export default function ProviderForm({ meta }) {
         <PhotoInput label="Slot 4: Skill / licence / asset proof *" hint="Trade certificate, driver's licence with vehicle plate photo, or photos of your equipment or property. Up to 3." multiple value={kyc.proof} onChange={(v) => setKyc({ ...kyc, proof: v })} error={errors.proof} />
         <Field label="Local guarantor name *" error={errors.guarantorName}><input value={f.guarantorName} onChange={set('guarantorName')} /></Field>
         <Field label="Guarantor phone *" error={errors.guarantorPhone}><input type="tel" inputMode="tel" value={f.guarantorPhone} onChange={set('guarantorPhone')} /></Field>
-        <Field label="NRC number (optional)"><input value={f.nrc} onChange={set('nrc')} placeholder="000000/00/1" /></Field>
+        <Field label="NRC number *" hint="Type it exactly as on your NRC card." error={errors.nrc}><input value={f.nrc} onChange={set('nrc')} placeholder="000000/00/1" /></Field>
       </Section>
 
       <div className="terms">

@@ -126,11 +126,13 @@ export default function App() {
         </div>
       </header>
 
+      {meta?.banner && !payResult && <div className="promo-banner"><div className="container">{meta.banner.text}</div></div>}
+
       <main>
         {err && !privacy && <div className="container"><p className="alert">{err}</p></div>}
         {meta && payResult && !privacy && <PayResult meta={meta} />}
         {privacy && <Privacy />}
-        {faq && !privacy && !payResult && <Faq />}
+        {faq && !privacy && !payResult && <Faq meta={meta} />}
         {meta && !payResult && !privacy && page === 'home' && <Home meta={meta} go={go} />}
         {meta && !payResult && !privacy && page === 'browse' && <div className="container"><Browse key={hash} meta={meta} initialCategory={query.get('category') || ''} initialCity={query.get('city') || ''} go={go} /></div>}
         {meta && !payResult && !privacy && page === 'request' && (
@@ -154,7 +156,7 @@ export default function App() {
           <div>
             <strong>Contact</strong>
             <p>Hours: {HOURS_TEXT}</p>
-            <p>Call / WhatsApp: <a href="tel:0976392848">0976 392 848</a> · <a href="#admin" className="muted">Staff Login</a></p>
+            <p>Call / WhatsApp: <a href="tel:0976392848">0976 392 848</a></p>
           </div>
         </div>
       </footer>

@@ -106,8 +106,7 @@ export default function ClientScreen({ meta, prefillService = '', prefillProvide
       <Field label="Describe what you need *" error={errors.description}>
         <Input multiline numberOfLines={3} value={f.description} onChangeText={set('description')} placeholder={line?.placeholder || 'Tell us what you need'} />
       </Field>
-      <Field label="Town / City *" error={errors.city}><Select value={f.city} onChange={set('city')} options={meta.towns.map((t) => t.name)} placeholder="Choose your town…" /></Field>
-      {town?.status === 'coming_soon' ? <Text style={{ color: '#5b6b73', marginBottom: 10 }}>QCZ is launching soon in {town.name}. Submit your request and we will do our best to connect you.</Text> : null}
+      <Field label="Town / City *" error={errors.city}><Select value={f.city} onChange={set('city')} options={meta.towns.filter((t) => t.status === 'active').map((t) => t.name)} placeholder="Choose your town…" /></Field>
       <Field label="Area / Landmark *" error={errors.area}><Input value={f.area} onChangeText={set('area')} placeholder="e.g. Near the Main Market, House 12" /></Field>
       <Field label="Full name *" error={errors.fullName}><Input value={f.fullName} onChangeText={set('fullName')} placeholder="Mary Phiri" /></Field>
       <Field label="WhatsApp / call number *" error={errors.phone}><Input keyboardType="phone-pad" value={f.phone} onChangeText={set('phone')} placeholder="0976 000 000" /></Field>

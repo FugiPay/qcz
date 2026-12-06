@@ -28,3 +28,28 @@ export function slaStart(createdAt, category) {
   }
   return start;
 }
+
+// Minutes of dispatch working time between two moments. The clock is paused outside standard hours and during the weekly rest.
+// Transport also runs on the After-Hours Desk (everything except the weekly rest window).
+export function workedMinutes(from, to = new Date(), category) {
+  const ok = (d) => (category === 'transport' ? !inRestWindow(d) : inStandardHours(d));
+  let n = 0;
+  const end = Math.min(to.getTime(), new Date(from).getTime() + 7 * 864e5);
+  for (let t = Math.floor(new Date(from).getTime() / 60000) * 60000; t < end; t += 60000) if (ok(new Date(t))) n++;
+  return n;
+}
+
+// Only urgent requests get the red "over 20 minutes" alert: 'Emergency (today)', or lines with no urgency question
+// unless the job is dated more than a day ahead (for example a maid starting next week).
+export function needsFastResponse(r, now = new Date()) {
+  const d = r.details && typeof r.details === 'object' ? r.details : {};
+  if (d.urgency) return d.urgency === 'Emergency (today)';
+  for (const k of ['startDate', 'dateTime', 'preferredDateTime']) {
+    const t = d[k] && new Date(d[k]);
+    if (t && !isNaN(t) && t.getTime() - now.getTime() > 864e5) return false;
+  }
+  return true;
+}
+
+export const isOverdue = (r, minutes, now = new Date()) =>
+  r.status === 'new' && needsFastResponse(r, now) && workedMinutes(r.submittedAt || r.createdAt, now, r.category) >= minutes;

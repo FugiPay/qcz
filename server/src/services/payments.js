@@ -39,7 +39,7 @@ export const startPlanPayment = (provider, plan, email) =>
 // Give the customer what they paid for. Runs once per successful transaction.
 async function applyEffects(tx) {
   if (tx.purpose === 'booking') {
-    const r = await Request.findOneAndUpdate({ _id: tx.request, status: 'awaiting_payment' }, { status: 'new', bookingStatus: 'paid', bookingFee: tx.amount }, { new: true });
+    const r = await Request.findOneAndUpdate({ _id: tx.request, status: 'awaiting_payment' }, { status: 'new', bookingStatus: 'paid', bookingFee: tx.amount, submittedAt: new Date() }, { new: true });
     await Payment.create({ kind: 'booking', amount: tx.amount, request: tx.request, txRef: tx.txRef, method: 'flutterwave', note: 'K5 booking fee (Flutterwave)' });
     if (r) announceRequest(r);
   } else if (tx.purpose === 'topup') {

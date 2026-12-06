@@ -13,7 +13,12 @@ import ClientCredit from '../models/ClientCredit.js';
 import KycFile from '../models/KycFile.js';
 import { BILLING, STATUSES, PROVIDER_STATUSES, MOMO_NETWORKS, KYC_SLOTS, TOWN_STATUSES, SLA_MINUTES } from '../meta.js';
 import { TERMS } from '../terms.js';
-import { slaStart } from '../hours.js';
+import Staff, { STAFF_ROLES } from '../models/Staff.js';
+import AuditLog from '../models/AuditLog.js';
+import Setting from '../models/Setting.js';
+import BannedNrc from '../models/BannedNrc.js';
+import { isOverdue } from '../hours.js';
+import { hashPassword, checkPassword, audit, normNrc } from '../services/staff.js';
 import { getLines, getTowns, townNames, publicLine, leadCost, walletMinFor, findSub } from '../services/lines.js';
 import { chargeLead, refundLead, adjustWallet, canAfford, isAvailable } from '../services/billing.js';
 import { startBookingPayment, startTopupPayment, startPlanPayment, settle, paymentsReady } from '../services/payments.js';
@@ -33,14 +38,24 @@ const validId = (id) => mongoose.isValidObjectId(id);
 const str = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const httpError = (status, message, code) => Object.assign(new Error(message), { status, code });
 
-function auth(req, res, next) {
+// Staff sign-in. Roles: admin (full access), manager (Operations Manager), dispatcher (Staff / Dispatcher)
+async function auth(req, res, next) {
   try {
-    jwt.verify((req.headers.authorization || '').replace('Bearer ', ''), process.env.JWT_SECRET);
+    const t = jwt.verify((req.headers.authorization || '').replace('Bearer ', ''), process.env.JWT_SECRET);
+    if (t.legacy) { req.staff = { id: undefined, name: 'Admin', role: 'admin' }; return next(); }
+    const s = await Staff.findById(t.id);
+    if (!s || !s.active) return res.status(401).json({ error: 'Unauthorized' });
+    req.staff = { id: s._id, name: s.name, role: s.role };
     next();
   } catch {
     res.status(401).json({ error: 'Unauthorized' });
   }
 }
+// Use after auth: only these roles may continue
+const only = (...roles) => (req, res, next) => (roles.includes(req.staff?.role) ? next() : res.status(403).json({ error: 'Your access level cannot do this. Ask a Top-Level Admin or the Operations Manager.' }));
+const SENIOR = ['admin', 'manager'];
+
+async function getBanner() { const d = await Setting.findOne({ key: 'banner' }).lean(); return d?.value?.on && d.value.text ? { text: d.value.text } : null; }
 
 const populateRequest = (q) => q.populate('requestedProvider matchedProvider', 'fullName businessName phone walletBalance bundleLeads');
 
@@ -50,7 +65,7 @@ router.get('/meta', async (_req, res) => {
   res.json({
     categories: lines.map(publicLine), towns, statuses: STATUSES.filter((s) => s !== 'awaiting_payment'), providerStatuses: PROVIDER_STATUSES,
     momoNetworks: MOMO_NETWORKS, billing: BILLING, slaMinutes: SLA_MINUTES,
-    paymentsReady: paymentsReady(), alertsConfigured: alertsConfigured(),
+    paymentsReady: paymentsReady(), alertsConfigured: alertsConfigured(), banner: await getBanner(),
   });
 });
 router.get('/terms', (_req, res) => res.json(TERMS));
@@ -94,7 +109,9 @@ router.post('/requests', submitLimiter, async (req, res) => {
   else if (!findSub(line, b.service)) errors.service = 'Choose a specific service';
   if (!b.fullName?.trim()) errors.fullName = 'Enter your full name';
   if (!phoneOk(b.phone)) errors.phone = 'Enter a valid Zambian phone number, e.g. 0976392848';
+  const activeTowns = (await getTowns()).filter((t) => t.status === 'active').map((t) => t.name);
   if (!towns.includes(b.city)) errors.city = 'Choose your town or city';
+  else if (!activeTowns.includes(b.city)) errors.city = `QCZ is launching soon in ${b.city}. Requests open once the town is active.`;
   if (!b.area?.trim()) errors.area = 'Enter your area or landmark';
   if (!b.description?.trim()) errors.description = 'Describe what you need in a few words';
   if (b.agreedToTerms !== true) errors.agreedToTerms = 'Please tick the box to accept the Terms & Conditions';
@@ -157,6 +174,8 @@ async function checkProvider(b, { admin = false } = {}) {
   if (b.altPhone && !phoneOk(b.altPhone)) errors.altPhone = 'Invalid phone number';
   if (!towns.includes(b.city)) errors.city = 'Choose the town you are based in';
   if (!b.area?.trim()) errors.area = 'Tell us your area or neighbourhood';
+  if (!b.nrc?.trim()) errors.nrc = 'Enter your NRC number as written on your card';
+  else if (await BannedNrc.exists({ nrc: normNrc(b.nrc) })) errors.nrc = 'This NRC number cannot be registered. Please contact QCZ.';
   if (!admin || b.momoNumber) {
     if (!phoneOk(b.momoNumber)) errors.momoNumber = 'Enter your registered Mobile Money number';
     if (!MOMO_NETWORKS.includes(b.momoNetwork)) errors.momoNetwork = 'Choose MTN, Airtel or Zamtel';
@@ -257,26 +276,52 @@ router.post('/pay/webhook', async (req, res) => {
 });
 
 // ================================================================ ADMIN
-router.post('/admin/login', loginLimiter, (req, res) => {
-  if (!process.env.ADMIN_PASSWORD || req.body?.password !== process.env.ADMIN_PASSWORD) return res.status(401).json({ error: 'Wrong password' });
-  res.json({ token: jwt.sign({ role: 'admin' }, process.env.JWT_SECRET, { expiresIn: '12h' }) });
+router.post('/admin/login', loginLimiter, async (req, res) => {
+  const { email, password } = req.body || {};
+  if (email) {
+    const s = await Staff.findOne({ email: String(email).toLowerCase().trim() }).select('+hash +salt');
+    if (!s || !s.active || !(await checkPassword(s, String(password || '')))) return res.status(401).json({ error: 'Wrong email or password' });
+    s.lastLoginAt = new Date(); await s.save();
+    return res.json({ token: jwt.sign({ id: s._id }, process.env.JWT_SECRET, { expiresIn: '12h' }), staff: { name: s.name, role: s.role } });
+  }
+  // Old shared password: only works until the first staff login exists
+  if (!(await Staff.estimatedDocumentCount()) && process.env.ADMIN_PASSWORD && password === process.env.ADMIN_PASSWORD)
+    return res.json({ token: jwt.sign({ legacy: true }, process.env.JWT_SECRET, { expiresIn: '12h' }), staff: { name: 'Admin', role: 'admin' } });
+  res.status(401).json({ error: 'Wrong email or password' });
 });
+router.get('/admin/me', auth, (req, res) => res.json({ name: req.staff.name, role: req.staff.role }));
 
 router.get('/admin/requests', auth, async (_req, res) => {
   const list = await populateRequest(Request.find({ status: { $ne: 'awaiting_payment' } }).sort('-createdAt').limit(1000)).lean();
-  const now = Date.now();
-  res.json(list.map((r) => ({ ...r, overdue: r.status === 'new' && now - slaStart(r.createdAt, r.category).getTime() > SLA_MINUTES * 60000 })));
+  res.json(list.map((r) => ({ ...r, overdue: isOverdue(r, SLA_MINUTES) })));
 });
-router.get('/admin/providers', auth, async (_req, res) => res.json(await Provider.find().select('+nrc').sort('-createdAt').limit(1000)));
+router.get('/admin/providers', auth, async (req, res) => res.json(await Provider.find().select(req.staff.role === 'dispatcher' ? '' : '+nrc').sort('-createdAt').limit(1000)));
 
-router.get('/admin/summary', auth, async (_req, res) => {
-  const sum = async (kinds) => (await Payment.aggregate([{ $match: { kind: { $in: kinds } } }, { $group: { _id: null, t: { $sum: '$amount' } } }]))[0]?.t || 0;
-  const [bookingFees, providerTopups, walletBalances, credits] = await Promise.all([
-    sum(['booking']), sum(['topup', 'plan']),
-    Provider.aggregate([{ $group: { _id: null, t: { $sum: '$walletBalance' } } }]).then((r) => r[0]?.t || 0),
+router.get('/admin/summary', auth, only(...SENIOR), async (_req, res) => {
+  // Every figure comes from the money ledger (Payment). Wallet movement is shown so the cards can be checked against each other.
+  const rows = await Payment.aggregate([{ $group: { _id: '$kind', amount: { $sum: '$amount' }, wallet: { $sum: '$walletDelta' }, leads: { $sum: '$leadsDelta' } } }]);
+  const k = Object.fromEntries(rows.map((r) => [r._id, r]));
+  const [held, heldLeads, credits] = await Promise.all([
+    Provider.aggregate([{ $group: { _id: null, t: { $sum: '$walletBalance' }, l: { $sum: '$bundleLeads' } } }]).then((r) => r[0] || { t: 0, l: 0 }),
+    null,
     ClientCredit.aggregate([{ $group: { _id: null, t: { $sum: '$balance' } } }]).then((r) => r[0]?.t || 0),
   ]);
-  res.json({ bookingFees, providerTopups, walletBalances, creditsOutstanding: credits });
+  const walletTopups = k.topup?.amount || 0; const bundlesSold = k.plan?.amount || 0;
+  const ledgerWallet = rows.reduce((s, r) => s + r.wallet, 0);
+  res.json({
+    bookingFees: k.booking?.amount || 0,
+    providerTopups: walletTopups + bundlesSold,
+    walletBalances: held.t,
+    creditsOutstanding: credits,
+    breakdown: {
+      walletTopups, bundlesSold,
+      leadFeesUsed: -((k.lead?.wallet || 0) + (k.refund?.wallet || 0)), // wallet money spent on leads, after refunds
+      adjustments: k.adjustment?.wallet || 0,
+      forfeited: -(k.forfeit?.wallet || 0),
+      bundleLeadsLeft: held.l,
+      notInLedger: held.t - ledgerWallet, // wallet money that has no ledger entry (for example test data created directly)
+    },
+  });
 });
 
 // ---- requests
@@ -287,6 +332,7 @@ router.patch('/admin/requests/:id', auth, async (req, res) => {
   if (typeof req.body.notes === 'string') upd.notes = req.body.notes.slice(0, 1000);
   if (typeof req.body.city === 'string' && (await townNames()).includes(req.body.city)) upd.city = req.body.city;
   const doc = validId(req.params.id) && (await populateRequest(Request.findOneAndUpdate({ _id: req.params.id, status: { $nin: ['matched', 'awaiting_payment'] } }, upd, { new: true })));
+  if (doc && upd.status) await audit(req, 'Request status', doc.fullName, `${doc.service}: ${upd.status}`);
   doc ? res.json(doc) : res.status(404).json({ error: 'Not found, or already matched. Unmatch it first to change the status.' });
 });
 
@@ -311,6 +357,7 @@ router.post('/admin/requests/:id/match', auth, async (req, res) => {
     await Request.updateOne({ _id: r._id }, { status: r.status, $unset: { matchedProvider: 1, matchedAt: 1 } });
     throw e;
   }
+  await audit(req, 'Matched job', r.fullName, `${r.service} to ${p.businessName || p.fullName}`);
   res.json(await populateRequest(Request.findById(r._id)));
 });
 
@@ -319,13 +366,14 @@ router.post('/admin/requests/:id/unmatch', auth, async (req, res) => {
   const r = validId(req.params.id) && (await Request.findOne({ _id: req.params.id, status: 'matched' }));
   if (!r) return res.status(404).json({ error: 'Not found' });
   await refundLead(r);
+  await audit(req, 'Unmatched job', r.fullName, r.service);
   r.status = 'contacted'; r.matchedProvider = undefined; r.matchedAt = undefined; r.leadCharge = undefined;
   await r.save();
   res.json(await populateRequest(Request.findById(r._id)));
 });
 
 // QCZ could not match the client: close the request and keep their K5 as credit for their next request
-router.post('/admin/requests/:id/unmatched', auth, async (req, res) => {
+router.post('/admin/requests/:id/unmatched', auth, only(...SENIOR), async (req, res) => {
   const r = validId(req.params.id) && (await Request.findOne({ _id: req.params.id, status: { $in: ['new', 'contacted'] } }));
   if (!r) return res.status(404).json({ error: 'Not found' });
   const paid = ['paid', 'credit'].includes(r.bookingStatus) && !r.creditIssued;
@@ -336,22 +384,24 @@ router.post('/admin/requests/:id/unmatched', auth, async (req, res) => {
     await ClientCredit.updateOne({ phone: last9(r.phone) }, { $inc: { balance: fee } }, { upsert: true });
     await Payment.create({ kind: 'credit_issued', amount: fee, request: r._id, note: 'No match: booking fee kept as credit' });
   }
+  await audit(req, paid ? 'Issued K5 credit' : 'Closed unmatched', r.fullName, r.service);
   res.json(await populateRequest(Request.findById(r._id)));
 });
 
 // ---- providers
 const noNrc = (id) => Provider.findById(id).select('+nrc');
 
-router.post('/admin/providers', auth, async (req, res) => {
+router.post('/admin/providers', auth, only(...SENIOR), async (req, res) => {
   const { errors } = await checkProvider(req.body || {}, { admin: true });
   if (Object.keys(errors).length) return res.status(400).json({ errors });
   const b = req.body;
   const doc = await Provider.create({ ...providerFields(b), agreedToTerms: true, acceptedStrikePolicy: !!b.acceptedStrikePolicy, status: PROVIDER_STATUSES.includes(b.status) ? b.status : 'pending', notes: str(b.notes, 1000) });
   await saveKyc(doc._id, b.kyc);
+  await audit(req, 'Added provider', doc.fullName);
   res.status(201).json(await noNrc(doc._id));
 });
 
-router.put('/admin/providers/:id', auth, async (req, res) => {
+router.put('/admin/providers/:id', auth, only(...SENIOR), async (req, res) => {
   if (!validId(req.params.id)) return res.status(404).json({ error: 'Not found' });
   const { errors } = await checkProvider(req.body || {}, { admin: true });
   if (Object.keys(errors).length) return res.status(400).json({ errors });
@@ -362,47 +412,50 @@ router.put('/admin/providers/:id', auth, async (req, res) => {
   const doc = await Provider.findByIdAndUpdate(req.params.id, { $set: set, ...(Object.keys(unset).length ? { $unset: unset } : {}) }, { new: true }).select('+nrc');
   if (!doc) return res.status(404).json({ error: 'Not found' });
   await saveKyc(doc._id, b.kyc);
+  await audit(req, 'Edited provider', doc.fullName);
   res.json(doc);
 });
 
-router.patch('/admin/providers/:id', auth, async (req, res) => {
+router.patch('/admin/providers/:id', auth, only(...SENIOR), async (req, res) => {
   const upd = {};
   if (PROVIDER_STATUSES.includes(req.body.status)) upd.status = req.body.status;
   if (typeof req.body.active === 'boolean') upd.active = req.body.active;
   if (typeof req.body.notes === 'string') upd.notes = req.body.notes.slice(0, 1000);
   if (typeof req.body.city === 'string' && (await townNames()).includes(req.body.city)) upd.city = req.body.city;
   const doc = validId(req.params.id) && (await Provider.findByIdAndUpdate(req.params.id, upd, { new: true }).select('+nrc'));
+  if (doc) await audit(req, 'Provider update', doc.fullName, Object.entries(upd).filter(([k]) => k !== 'notes').map(([k, v]) => `${k}: ${v}`).join(', '));
   doc ? res.json(doc) : res.status(404).json({ error: 'Not found' });
 });
 
 // Staff view of the uploaded ID documents (never public)
-router.get('/admin/providers/:id/kyc', auth, async (req, res) => {
+router.get('/admin/providers/:id/kyc', auth, only(...SENIOR), async (req, res) => {
   if (!validId(req.params.id)) return res.status(404).json({ error: 'Not found' });
   const files = await KycFile.find({ provider: req.params.id }).sort('createdAt').lean();
   res.json(files.map((f) => ({ id: f._id, slot: f.slot, dataUrl: `data:${f.contentType};base64,${f.data.toString('base64')}` })));
 });
-router.post('/admin/providers/:id/kyc', auth, async (req, res) => {
+router.post('/admin/providers/:id/kyc', auth, only(...SENIOR), async (req, res) => {
   if (!validId(req.params.id)) return res.status(404).json({ error: 'Not found' });
   await saveKyc(req.params.id, req.body?.kyc);
   res.json({ ok: true });
 });
-router.delete('/admin/kyc/:fileId', auth, async (req, res) => {
+router.delete('/admin/kyc/:fileId', auth, only(...SENIOR), async (req, res) => {
   validId(req.params.fileId) && (await KycFile.deleteOne({ _id: req.params.fileId }));
   res.json({ ok: true });
 });
 
 // Wallet: staff can add or remove money and leads (for example after a cash or mobile money payment)
-router.post('/admin/providers/:id/wallet', auth, async (req, res) => {
+router.post('/admin/providers/:id/wallet', auth, only(...SENIOR), async (req, res) => {
   const money = Number(req.body?.money || 0); const leads = Number(req.body?.leads || 0);
   if (!validId(req.params.id) || !Number.isFinite(money) || !Number.isInteger(leads) || (!money && !leads)) return res.status(400).json({ error: 'Enter an amount in kwacha and/or a number of leads' });
   const cash = req.body?.receivedCash === true && money > 0;
   const p = await adjustWallet(req.params.id, { money, leads, kind: cash ? 'topup' : 'adjustment', amount: cash ? money : 0, note: str(req.body?.note, 300) || (cash ? 'Payment received by QCZ staff' : 'Staff adjustment') });
+  await audit(req, 'Wallet change', p.businessName || p.fullName, `${money ? `K${money}` : ''}${money && leads ? ' and ' : ''}${leads ? `${leads} leads` : ''}${cash ? ' (cash received)' : ''}${req.body?.note ? ': ' + str(req.body.note, 100) : ''}`);
   res.json(p);
 });
-router.get('/admin/providers/:id/payments', auth, async (req, res) => res.json(validId(req.params.id) ? await Payment.find({ provider: req.params.id }).sort('-createdAt').limit(100) : []));
+router.get('/admin/providers/:id/payments', auth, only(...SENIOR), async (req, res) => res.json(validId(req.params.id) ? await Payment.find({ provider: req.params.id }).sort('-createdAt').limit(100) : []));
 
 // 3-Strike Accountability Policy: 1 warning, 2 = 7-day suspension, 3 = permanent delisting and forfeiture of wallet credit
-router.post('/admin/providers/:id/strike', auth, async (req, res) => {
+router.post('/admin/providers/:id/strike', auth, only(...SENIOR), async (req, res) => {
   const p = validId(req.params.id) && (await Provider.findById(req.params.id).select('+nrc'));
   if (!p) return res.status(404).json({ error: 'Not found' });
   const note = str(req.body?.note, 300);
@@ -418,16 +471,108 @@ router.post('/admin/providers/:id/strike', auth, async (req, res) => {
       p.status = 'delisted'; p.active = false;
       if (p.walletBalance || p.bundleLeads) await Payment.create({ kind: 'forfeit', walletDelta: -p.walletBalance, leadsDelta: -p.bundleLeads, provider: p._id, note: 'Third strike: credit forfeited' });
       p.walletBalance = 0; p.bundleLeads = 0;
+      if (p.nrc) await BannedNrc.updateOne({ nrc: normNrc(p.nrc) }, { nrc: normNrc(p.nrc), name: p.fullName, reason: 'Third strike' }, { upsert: true });
     }
   }
   await p.save();
+  await audit(req, req.body?.action === 'remove' ? 'Removed strike' : `Added strike ${p.strikes}`, p.businessName || p.fullName, note);
   res.json(p);
 });
 
-// ---- service lines, sub-services, rates
-router.get('/admin/lines', auth, async (_req, res) => res.json(await getLines(true)));
 
-router.post('/admin/lines', auth, async (req, res) => {
+// ---- remove a provider (also deletes their ID documents)
+router.delete('/admin/providers/:id', auth, only(...SENIOR), async (req, res) => {
+  const p = validId(req.params.id) && (await Provider.findById(req.params.id));
+  if (!p) return res.status(404).json({ error: 'Not found' });
+  await KycFile.deleteMany({ provider: p._id });
+  await Provider.deleteOne({ _id: p._id });
+  await audit(req, 'Removed provider', p.businessName || p.fullName);
+  res.json({ ok: true });
+});
+
+// ---- team logins (Top-Level Admins only)
+router.get('/admin/staff', auth, only('admin'), async (_req, res) => res.json(await Staff.find().sort('createdAt')));
+router.post('/admin/staff', auth, only('admin'), async (req, res) => {
+  const { name, email, password, role } = req.body || {};
+  const errors = {};
+  if (!str(name, 80)) errors.name = 'Enter a name';
+  if (!/^\S+@\S+\.\S+$/.test(str(email, 120))) errors.email = 'Enter a valid email';
+  if (!STAFF_ROLES.includes(role)) errors.role = 'Choose an access level';
+  if (typeof password !== 'string' || password.length < 8) errors.password = 'Use at least 8 characters';
+  if (!errors.email && (await Staff.exists({ email: email.toLowerCase().trim() }))) errors.email = 'That email already has a login';
+  if (Object.keys(errors).length) return res.status(400).json({ errors });
+  const s = await Staff.create({ name: str(name, 80), email: email.toLowerCase().trim(), role, ...(await hashPassword(password)) });
+  await audit(req, 'Created staff login', s.name, role);
+  res.status(201).json(await Staff.findById(s._id));
+});
+router.patch('/admin/staff/:id', auth, only('admin'), async (req, res) => {
+  const s = validId(req.params.id) && (await Staff.findById(req.params.id));
+  if (!s) return res.status(404).json({ error: 'Not found' });
+  const { name, role, active, password } = req.body || {};
+  const admins = await Staff.countDocuments({ role: 'admin', active: true, _id: { $ne: s._id } });
+  if (((role && role !== 'admin') || active === false) && s.role === 'admin' && !admins) return res.status(400).json({ error: 'There must always be at least one active Top-Level Admin.' });
+  if (String(s._id) === String(req.staff.id) && active === false) return res.status(400).json({ error: 'You cannot switch off your own login.' });
+  if (name) s.name = str(name, 80);
+  if (STAFF_ROLES.includes(role)) s.role = role;
+  if (typeof active === 'boolean') s.active = active;
+  if (password) { if (String(password).length < 8) return res.status(400).json({ error: 'Use at least 8 characters' }); Object.assign(s, await hashPassword(String(password))); }
+  await s.save();
+  await audit(req, password ? 'Reset staff password' : 'Changed staff login', s.name, `${s.role}${s.active ? '' : ', switched off'}`);
+  res.json(await Staff.findById(s._id));
+});
+
+// ---- activity history
+router.get('/admin/activity', auth, only(...SENIOR), async (req, res) => {
+  const f = {};
+  if (req.query.staff && validId(req.query.staff)) f.staff = req.query.staff;
+  res.json(await AuditLog.find(f).sort('-at').limit(300));
+});
+
+// ---- homepage banner (senior staff)
+router.get('/admin/banner', auth, only(...SENIOR), async (_req, res) => res.json((await Setting.findOne({ key: 'banner' }).lean())?.value || { on: false, text: '' }));
+router.put('/admin/banner', auth, only(...SENIOR), async (req, res) => {
+  const value = { on: req.body?.on === true, text: str(req.body?.text, 300) };
+  await Setting.updateOne({ key: 'banner' }, { key: 'banner', value }, { upsert: true });
+  await audit(req, 'Homepage banner', value.on ? 'on' : 'off', value.text);
+  res.json(value);
+});
+
+// ---- spreadsheet downloads (CSV opens in Excel)
+const csvCell = (v) => { const s = v == null ? '' : v instanceof Date ? v.toISOString() : typeof v === 'object' ? JSON.stringify(v) : String(v); return /[",\n\r]/.test(s) || /^[=+\-@]/.test(s) ? `"${(/^[=+\-@]/.test(s) ? "'" + s : s).replace(/"/g, '""')}"` : s; };
+const sendCsv = (res, name, rows) => {
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${name}-${new Date().toISOString().slice(0, 10)}.csv"`);
+  res.send('﻿' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n'));
+};
+router.get('/admin/export/:what', auth, async (req, res) => {
+  const { what } = req.params;
+  if (what === 'payments' ? req.staff.role !== 'admin' : !SENIOR.includes(req.staff.role)) return res.status(403).json({ error: 'Your access level cannot download this.' });
+  if (what === 'requests') {
+    const list = await Request.find({ status: { $ne: 'awaiting_payment' } }).populate('matchedProvider', 'fullName businessName').sort('-createdAt').lean();
+    return sendCsv(res, 'qcz-requests', [['Date', 'Client', 'Phone', 'Town', 'Area', 'Line', 'Service', 'Qty', 'Details', 'Status', 'Booking', 'Provider', 'Credit issued'],
+      ...list.map((r) => [r.createdAt, r.fullName, r.phone, r.city, r.area, r.category, r.service, r.quantity, r.details, r.status, r.bookingStatus, r.matchedProvider?.businessName || r.matchedProvider?.fullName, r.creditIssued ? 'yes' : ''])]);
+  }
+  if (what === 'providers') {
+    const list = await Provider.find().select('+nrc').sort('-createdAt').lean();
+    return sendCsv(res, 'qcz-providers', [['Joined', 'Name', 'Business', 'Phone', 'Town', 'Area', 'Line', 'Services', 'Status', 'Active', 'Strikes', 'Wallet K', 'Bundle leads', 'MoMo network', 'MoMo number', 'NRC', 'Guarantor', 'Guarantor phone'],
+      ...list.map((p) => [p.createdAt, p.fullName, p.businessName, p.phone, p.city, p.area, p.category, (p.services || []).join('; '), p.status, p.active !== false ? 'yes' : 'no', p.strikes, p.walletBalance, p.bundleLeads, p.momoNetwork, p.momoNumber, p.nrc, p.guarantorName, p.guarantorPhone])]);
+  }
+  if (what === 'payments') {
+    const list = await Payment.find().populate('provider', 'fullName businessName').populate('request', 'fullName service').sort('-createdAt').limit(20000).lean();
+    return sendCsv(res, 'qcz-money', [['Date', 'Type', 'Amount K', 'Wallet change K', 'Leads change', 'Provider', 'Client', 'Service', 'Note', 'Method'],
+      ...list.map((x) => [x.createdAt, x.kind, x.amount, x.walletDelta, x.leadsDelta, x.provider?.businessName || x.provider?.fullName, x.request?.fullName, x.request?.service, x.note, x.method])]);
+  }
+  res.status(404).json({ error: 'Unknown export' });
+});
+
+// ---- service lines, sub-services, rates
+router.use('/admin/lines', auth, (req, res, next) => {
+  if (req.method !== 'GET') res.on('finish', () => res.statusCode < 400 && audit(req, 'Rates / service lines changed', req.method + ' ' + req.path, JSON.stringify(req.body || {})));
+  next();
+});
+router.get('/admin/lines', auth, only(...SENIOR), async (_req, res) => res.json(await getLines(true)));
+
+router.post('/admin/lines', auth, only('admin'), async (req, res) => {
   const b = req.body || {};
   const name = str(b.name, 80);
   if (!name) return res.status(400).json({ error: 'Enter a name for the service line' });
@@ -442,7 +587,7 @@ router.post('/admin/lines', auth, async (req, res) => {
   res.status(201).json(doc);
 });
 
-router.patch('/admin/lines/:id', auth, async (req, res) => {
+router.patch('/admin/lines/:id', auth, only('admin'), async (req, res) => {
   const b = req.body || {}; const upd = {};
   for (const k of ['name', 'blurb', 'placeholder', 'icon']) if (typeof b[k] === 'string') upd[k] = b[k].trim().slice(0, 300);
   for (const k of ['leadPrice', 'walletMin', 'order']) if (b[k] !== undefined && Number.isFinite(Number(b[k])) && Number(b[k]) >= 0) upd[k] = Number(b[k]);
@@ -457,7 +602,7 @@ router.patch('/admin/lines/:id', auth, async (req, res) => {
   doc ? res.json(doc) : res.status(404).json({ error: 'Not found' });
 });
 
-router.post('/admin/lines/:id/subservices', auth, async (req, res) => {
+router.post('/admin/lines/:id/subservices', auth, only('admin'), async (req, res) => {
   const line = validId(req.params.id) && (await ServiceLine.findById(req.params.id));
   const name = str(req.body?.name, 120);
   if (!line || !name) return res.status(400).json({ error: 'Enter a name for the sub-service' });
@@ -467,7 +612,7 @@ router.post('/admin/lines/:id/subservices', auth, async (req, res) => {
   res.status(201).json(line);
 });
 
-router.patch('/admin/lines/:id/subservices/:sid', auth, async (req, res) => {
+router.patch('/admin/lines/:id/subservices/:sid', auth, only('admin'), async (req, res) => {
   const line = validId(req.params.id) && (await ServiceLine.findById(req.params.id));
   const sub = line?.subServices.id(req.params.sid);
   if (!sub) return res.status(404).json({ error: 'Not found' });
@@ -489,21 +634,33 @@ router.patch('/admin/lines/:id/subservices/:sid', auth, async (req, res) => {
 });
 
 // ---- towns: Active vs Coming Soon, boarding house Min-Max rates
-router.get('/admin/towns', auth, async (_req, res) => res.json(await Town.find().sort('name')));
-router.post('/admin/towns', auth, async (req, res) => {
+router.get('/admin/towns', auth, only(...SENIOR), async (_req, res) => res.json(await Town.find().sort('name')));
+router.post('/admin/towns', auth, only('admin'), async (req, res) => {
   const name = str(req.body?.name, 60);
   if (!name) return res.status(400).json({ error: 'Enter the town name' });
   if (await Town.exists({ name: new RegExp(`^${esc(name)}$`, 'i') })) return res.status(400).json({ error: 'That town already exists' });
   res.status(201).json(await Town.create({ name, status: TOWN_STATUSES.includes(req.body?.status) ? req.body.status : 'coming_soon' }));
 });
-router.patch('/admin/towns/:id', auth, async (req, res) => {
+router.patch('/admin/towns/:id', auth, only('admin'), async (req, res) => {
   const b = req.body || {}; const upd = {}; const unset = {};
   if (TOWN_STATUSES.includes(b.status)) upd.status = b.status;
+  if (typeof b.hidden === 'boolean') upd.hidden = b.hidden;
+  if (Array.isArray(b.areas)) upd.areas = [...new Set(b.areas.map((x) => str(x, 60)).filter(Boolean))].slice(0, 200);
   for (const k of ['boardingMin', 'boardingMax']) {
     if (b[k] === '' || b[k] === null) unset[k] = 1; else if (b[k] !== undefined && Number(b[k]) >= 0) upd[k] = Number(b[k]);
   }
   const doc = validId(req.params.id) && (await Town.findByIdAndUpdate(req.params.id, { $set: upd, ...(Object.keys(unset).length ? { $unset: unset } : {}) }, { new: true }));
+  if (doc) await audit(req, 'Town update', doc.name, Object.keys(upd).join(', '));
   doc ? res.json(doc) : res.status(404).json({ error: 'Not found' });
+});
+// Delete a town that was never used (for example a test town). Used towns can be hidden instead.
+router.delete('/admin/towns/:id', auth, only('admin'), async (req, res) => {
+  const t = validId(req.params.id) && (await Town.findById(req.params.id));
+  if (!t) return res.status(404).json({ error: 'Not found' });
+  if ((await Provider.exists({ city: t.name })) || (await Request.exists({ city: t.name }))) return res.status(400).json({ error: `${t.name} already has providers or requests. Hide it instead so it disappears from the public site.` });
+  await Town.deleteOne({ _id: t._id });
+  await audit(req, 'Deleted town', t.name);
+  res.json({ ok: true });
 });
 
 export default router;
