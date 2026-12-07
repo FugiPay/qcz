@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { api, money } from '../api.js';
-import { Field, Section, Success, TermsLink, PhotoInput } from '../components.jsx';
+import { Field, Section, Success, TermsLink, PhotoInput, Outage } from '../components.jsx';
 
 const empty = { category: '', services: [], details: '', fullName: '', businessName: '', nrc: '', phone: '', altPhone: '', city: '', area: '', experienceYears: '', momoNumber: '', momoNetwork: '', guarantorName: '', guarantorPhone: '', agreedToTerms: false, acceptedStrikePolicy: false };
 const emptyWork = [];
@@ -13,6 +13,7 @@ export default function ProviderForm({ meta }) {
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState('');
+  const [down, setDown] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const line = meta.categories.find((c) => c.id === f.category);
   const toggle = (s) => setF({ ...f, services: f.services.includes(s) ? f.services.filter((x) => x !== s) : [...f.services, s] });
@@ -25,7 +26,8 @@ export default function ProviderForm({ meta }) {
       const res = await api.createProvider({ ...f, kyc, workPhotos: work });
       setDone(res.message); setF(empty); setKyc(emptyKyc); setWork(emptyWork);
     } catch (err) {
-      setErrors(err.errors || { form: err.message });
+      setErrors(err.errors || { form: err.down ? '' : err.message });
+      setDown(!!err.down);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } finally { setBusy(false); }
   }
@@ -45,7 +47,8 @@ export default function ProviderForm({ meta }) {
           <li>You do the job. The client pays you directly. QCZ takes no cut of your job price.</li>
         </ol>
       </div>
-      {Object.keys(errors).length > 0 && <p className="alert">Please fix the highlighted items below.{errors.form ? ` ${errors.form}` : ''}</p>}
+      {down && <Outage compact />}
+      {!down && Object.keys(errors).length > 0 && <p className="alert">Please fix the highlighted items below.{errors.form ? ` ${errors.form}` : ''}</p>}
 
       <Section title="1. What you offer">
         <Field label="Service category *" error={errors.category}>

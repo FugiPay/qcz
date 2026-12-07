@@ -132,3 +132,26 @@ export function Stars({ avg, count }) {
   const full = Math.round(avg);
   return <span className="stars" title={`${avg} out of 5`} aria-label={`${avg} out of 5 stars from ${count} ratings`}>{'★'.repeat(full)}<i>{'★'.repeat(5 - full)}</i> <small>{avg} ({count})</small></span>;
 }
+
+export const WHATSAPP_NUMBER = '260976392848';
+const BOOKING_TEMPLATE = `Hello Quick Connect Zambia, I would like to book a service provider.
+
+Full name:
+Phone number:
+Service needed (e.g. plumber, driver, domestic help):
+Town and area / landmark:
+What I need done:
+Date and time (or "today / urgent"):`;
+
+// Shown instead of a dead end when the server is down or being updated: clients can still reach the dispatch desk
+export function Outage({ compact = false }) {
+  const href = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(BOOKING_TEMPLATE)}`;
+  return (
+    <div className={`outage${compact ? ' compact' : ''}`} role="alert">
+      <strong>We are updating Quick Connect Zambia right now.</strong>
+      <p>You can still book. Tap the button, fill in the short message that opens in WhatsApp, and our dispatch desk will connect you with a provider. Please try the website again in a few minutes.</p>
+      <a className="btn btn-wa btn-lg" href={href} target="_blank" rel="noreferrer">💬 Book via WhatsApp</a>
+      <small>Or call <a href="tel:0976392848">0976 392 848</a>. The K5 booking fee is arranged with our team.</small>
+    </div>
+  );
+}

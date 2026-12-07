@@ -30,6 +30,8 @@ const schema = new mongoose.Schema(
     // Prepaid wallet: money for pay-per-lead, plus prepaid bundle leads. Both roll over with no expiry.
     walletBalance: { type: Number, default: 0, min: 0 },
     bundleLeads: { type: Number, default: 0, min: 0 },
+    ratingCount: { type: Number, default: 0, min: 0 },
+    ratingSum: { type: Number, default: 0, min: 0 },
     notes: { type: String, maxlength: 1000 },
   },
   { timestamps: true }

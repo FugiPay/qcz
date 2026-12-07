@@ -1,12 +1,14 @@
 const BASE = import.meta.env.VITE_API_URL || '/api';
 
 async function req(path, opts = {}) {
-  const res = await fetch(BASE + path, {
-    ...opts,
-    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
-  });
+  let res;
+  try {
+    res = await fetch(BASE + path, { ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) } });
+  } catch {
+    throw Object.assign(new Error('Cannot reach the server.'), { down: true });
+  }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.error || 'Request failed'), { errors: data.errors, status: res.status, code: data.code });
+  if (!res.ok) throw Object.assign(new Error(data.error || 'Request failed'), { errors: data.errors, status: res.status, code: data.code, down: res.status === 503 || res.status === 502 || res.status === 504 });
   return data;
 }
 

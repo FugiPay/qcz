@@ -11,6 +11,7 @@ import ServiceLine from '../models/ServiceLine.js';
 import Town from '../models/Town.js';
 import ClientCredit from '../models/ClientCredit.js';
 import KycFile from '../models/KycFile.js';
+import WorkPhoto from '../models/WorkPhoto.js';
 import { BILLING, STATUSES, PROVIDER_STATUSES, MOMO_NETWORKS, KYC_SLOTS, TOWN_STATUSES, SLA_MINUTES } from '../meta.js';
 import { TERMS } from '../terms.js';
 import Staff, { STAFF_ROLES } from '../models/Staff.js';
@@ -24,6 +25,7 @@ import { chargeLead, refundLead, adjustWallet, canAfford, isAvailable } from '..
 import { startBookingPayment, startTopupPayment, startPlanPayment, settle, paymentsReady } from '../services/payments.js';
 import { announceRequest, alertsConfigured } from '../services/notify.js';
 
+const MIN_RATINGS = 3;
 const router = Router();
 const submitLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 20 });
 const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10 });
@@ -80,8 +82,12 @@ router.get('/providers', async (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 60);
   if (q) { const re = new RegExp(esc(q), 'i'); and.push({ $or: [{ fullName: re }, { businessName: re }, { city: re }, { area: re }, { details: re }] }); }
   if (and.length) filter.$and = and;
-  const list = await Provider.find(filter).select('fullName businessName category services city area details experienceYears').sort('-experienceYears').limit(300).lean();
-  res.json(list.map(({ _id, ...p }) => ({ id: _id, ...p })));
+  const list = await Provider.find(filter).select('fullName businessName category services city area details experienceYears ratingCount ratingSum').sort('-experienceYears').limit(300).lean();
+  const photos = await WorkPhoto.find({ provider: { $in: list.map((p) => p._id) }, approved: true }).select('_id provider').sort('createdAt').lean();
+  const byProv = {};
+  for (const ph of photos) (byProv[ph.provider] ||= []).push(String(ph._id));
+  // a rating is shown only once there are 3 or more, so one review cannot make or break a provider
+  res.json(list.map(({ _id, ratingCount, ratingSum, ...p }) => ({ id: _id, ...p, photos: (byProv[_id] || []).slice(0, 4), rating: ratingCount >= MIN_RATINGS ? { avg: Math.round((ratingSum / ratingCount) * 10) / 10, count: ratingCount } : null })));
 });
 
 // ---------------------------------------------------------------- public: client request (K5 booking fee, paid before submission)
@@ -153,8 +159,38 @@ router.get('/requests/:id/status', verifyLimiter, async (req, res) => {
   res.json({ status: r.status === 'awaiting_payment' ? 'awaiting_payment' : 'submitted' });
 });
 
+// Approved work photos only
+router.get('/photos/:id', async (req, res) => {
+  const ph = validId(req.params.id) && (await WorkPhoto.findOne({ _id: req.params.id, approved: true }));
+  if (!ph) return res.status(404).end();
+  res.set({ 'Content-Type': ph.contentType, 'Cache-Control': 'public, max-age=86400', 'Cross-Origin-Resource-Policy': 'cross-origin' }).send(ph.data);
+});
+
+// ---------------------------------------------------------------- public: post-job star rating (private link sent by staff)
+async function rateTarget(token) {
+  if (typeof token !== 'string' || token.length < 20) return null;
+  return Request.findOne({ rateToken: token, status: { $in: ['matched', 'closed'] }, matchedProvider: { $exists: true, $ne: null } }).select('+rateToken').populate('matchedProvider', 'fullName businessName');
+}
+router.get('/rate/:token', verifyLimiter, async (req, res) => {
+  const r = await rateTarget(req.params.token);
+  if (!r) return res.status(404).json({ error: 'This rating link is not valid any more.' });
+  res.json({ service: r.service, provider: r.matchedProvider.businessName || r.matchedProvider.fullName, client: r.fullName.split(' ')[0], rated: !!r.rating?.stars });
+});
+router.post('/rate/:token', verifyLimiter, async (req, res) => {
+  const stars = Number(req.body?.stars);
+  if (!Number.isInteger(stars) || stars < 1 || stars > 5) return res.status(400).json({ error: 'Choose 1 to 5 stars' });
+  const r = await rateTarget(req.params.token);
+  if (!r) return res.status(404).json({ error: 'This rating link is not valid any more.' });
+  // one rating per job, claimed atomically
+  const claimed = await Request.findOneAndUpdate({ _id: r._id, 'rating.stars': { $exists: false } }, { rating: { stars, comment: str(req.body?.comment, 500), at: new Date() } });
+  if (!claimed) return res.status(409).json({ error: 'Thank you, this job has already been rated.' });
+  await Provider.updateOne({ _id: r.matchedProvider._id }, { $inc: { ratingCount: 1, ratingSum: stars } });
+  res.json({ ok: true });
+});
+
 // ---------------------------------------------------------------- public: provider joins (KYC)
 const MAX_IMG = 1.5e6;
+const MAX_WORK_PHOTOS = 4;
 function parseImage(dataUrl) {
   const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(typeof dataUrl === 'string' ? dataUrl : '');
   if (!m) return null;
@@ -191,6 +227,7 @@ async function checkProvider(b, { admin = false } = {}) {
     if (!parseImage(k.selfie)) errors.selfie = 'Upload a selfie holding your NRC next to your face';
     if (!Array.isArray(k.proof) || !k.proof.length || k.proof.length > 3 || !k.proof.every(parseImage)) errors.proof = 'Upload 1 to 3 photos of your trade certificate, licence or equipment/property proof';
   }
+  if (b.workPhotos != null && (!Array.isArray(b.workPhotos) || b.workPhotos.length > MAX_WORK_PHOTOS || !b.workPhotos.every(parseImage))) errors.workPhotos = `Add up to ${MAX_WORK_PHOTOS} photos (JPG or PNG)`;
   return { errors, line };
 }
 
@@ -211,12 +248,20 @@ async function saveKyc(providerId, kyc = {}) {
   }
 }
 
+async function saveWorkPhotos(providerId, photos, approved = false) {
+  for (const url of Array.isArray(photos) ? photos.slice(0, MAX_WORK_PHOTOS) : []) {
+    const img = parseImage(url);
+    if (img) await WorkPhoto.create({ provider: providerId, approved, ...img });
+  }
+}
+
 router.post('/providers', submitLimiter, async (req, res) => {
   const b = req.body || {};
   const { errors } = await checkProvider(b);
   if (Object.keys(errors).length) return res.status(400).json({ errors });
   const doc = await Provider.create({ ...providerFields(b), agreedToTerms: true, acceptedStrikePolicy: true });
   await saveKyc(doc._id, b.kyc);
+  await saveWorkPhotos(doc._id, b.workPhotos);
   res.status(201).json({ id: doc._id, message: 'Thanks for joining. Our verification team will check your documents and call you.' });
 });
 
@@ -297,6 +342,15 @@ router.get('/admin/requests', auth, async (_req, res) => {
 });
 router.get('/admin/providers', auth, async (req, res) => res.json(await Provider.find().select(req.staff.role === 'dispatcher' ? '' : '+nrc').sort('-createdAt').limit(1000)));
 
+// Link the client opens to rate the job (staff send it by WhatsApp once the job is done)
+router.post('/admin/requests/:id/rating-link', auth, async (req, res) => {
+  const r = validId(req.params.id) && (await Request.findOne({ _id: req.params.id, status: { $in: ['matched', 'closed'] }, matchedProvider: { $exists: true, $ne: null } }).select('+rateToken'));
+  if (!r) return res.status(404).json({ error: 'Only matched jobs can be rated.' });
+  if (r.rating?.stars) return res.status(409).json({ error: 'This job has already been rated.' });
+  if (!r.rateToken) { r.rateToken = crypto.randomBytes(18).toString('hex'); await r.save(); }
+  res.json({ token: r.rateToken });
+});
+
 router.get('/admin/summary', auth, only(...SENIOR), async (_req, res) => {
   // Every figure comes from the money ledger (Payment). Wallet movement is shown so the cards can be checked against each other.
   const rows = await Payment.aggregate([{ $group: { _id: '$kind', amount: { $sum: '$amount' }, wallet: { $sum: '$walletDelta' }, leads: { $sum: '$leadsDelta' } } }]);
@@ -363,9 +417,11 @@ router.post('/admin/requests/:id/match', auth, async (req, res) => {
 
 // Undo a match: the provider's lead is refunded
 router.post('/admin/requests/:id/unmatch', auth, async (req, res) => {
-  const r = validId(req.params.id) && (await Request.findOne({ _id: req.params.id, status: 'matched' }));
+  const r = validId(req.params.id) && (await Request.findOne({ _id: req.params.id, status: 'matched' }).select('+rateToken'));
   if (!r) return res.status(404).json({ error: 'Not found' });
   await refundLead(r);
+  if (r.rating?.stars) await Provider.updateOne({ _id: r.matchedProvider }, { $inc: { ratingCount: -1, ratingSum: -r.rating.stars } }); // the rating belonged to that match
+  r.rating = undefined; r.rateToken = undefined;
   await audit(req, 'Unmatched job', r.fullName, r.service);
   r.status = 'contacted'; r.matchedProvider = undefined; r.matchedAt = undefined; r.leadCharge = undefined;
   await r.save();
@@ -436,6 +492,28 @@ router.get('/admin/providers/:id/kyc', auth, only(...SENIOR), async (req, res) =
 router.post('/admin/providers/:id/kyc', auth, only(...SENIOR), async (req, res) => {
   if (!validId(req.params.id)) return res.status(404).json({ error: 'Not found' });
   await saveKyc(req.params.id, req.body?.kyc);
+  res.json({ ok: true });
+});
+// Work photos: staff approve before they appear in the public directory
+router.get('/admin/providers/:id/photos', auth, only(...SENIOR), async (req, res) => {
+  if (!validId(req.params.id)) return res.status(404).json({ error: 'Not found' });
+  const list = await WorkPhoto.find({ provider: req.params.id }).sort('createdAt').lean();
+  res.json(list.map((f) => ({ id: f._id, approved: f.approved, dataUrl: `data:${f.contentType};base64,${f.data.toString('base64')}` })));
+});
+router.post('/admin/providers/:id/photos', auth, only(...SENIOR), async (req, res) => {
+  if (!validId(req.params.id)) return res.status(404).json({ error: 'Not found' });
+  if ((await WorkPhoto.countDocuments({ provider: req.params.id })) + (req.body?.photos?.length || 0) > MAX_WORK_PHOTOS) return res.status(400).json({ error: `A provider can have up to ${MAX_WORK_PHOTOS} work photos.` });
+  await saveWorkPhotos(req.params.id, req.body?.photos, true);
+  res.json({ ok: true });
+});
+router.patch('/admin/photos/:id', auth, only(...SENIOR), async (req, res) => {
+  const ph = validId(req.params.id) && (await WorkPhoto.findByIdAndUpdate(req.params.id, { approved: req.body?.approved === true }, { new: true }).select('provider approved'));
+  if (!ph) return res.status(404).json({ error: 'Not found' });
+  await audit(req, ph.approved ? 'Approved work photo' : 'Hid work photo', String(ph.provider));
+  res.json({ ok: true });
+});
+router.delete('/admin/photos/:id', auth, only(...SENIOR), async (req, res) => {
+  validId(req.params.id) && (await WorkPhoto.deleteOne({ _id: req.params.id }));
   res.json({ ok: true });
 });
 router.delete('/admin/kyc/:fileId', auth, only(...SENIOR), async (req, res) => {
@@ -607,7 +685,7 @@ router.post('/admin/lines/:id/subservices', auth, only('admin'), async (req, res
   const name = str(req.body?.name, 120);
   if (!line || !name) return res.status(400).json({ error: 'Enter a name for the sub-service' });
   if (line.subServices.some((s) => s.name.toLowerCase() === name.toLowerCase())) return res.status(400).json({ error: 'That sub-service already exists in this line' });
-  line.subServices.push({ name, hint: str(req.body?.hint, 200) });
+  line.subServices.push({ name, hint: str(req.body?.hint, 200), guide: str(req.body?.guide, 160) });
   await line.save();
   res.status(201).json(line);
 });
@@ -618,6 +696,7 @@ router.patch('/admin/lines/:id/subservices/:sid', auth, only('admin'), async (re
   if (!sub) return res.status(404).json({ error: 'Not found' });
   const b = req.body || {};
   if (typeof b.hint === 'string') sub.hint = b.hint.trim().slice(0, 200);
+  if (typeof b.guide === 'string') sub.guide = b.guide.trim().slice(0, 160);
   if (typeof b.active === 'boolean') sub.active = b.active;
   if (b.leadPrice === null || b.leadPrice === '') sub.leadPrice = undefined; else if (b.leadPrice !== undefined && Number(b.leadPrice) >= 0) sub.leadPrice = Number(b.leadPrice);
   if (b.walletMin === null || b.walletMin === '') sub.walletMin = undefined; else if (b.walletMin !== undefined && Number(b.walletMin) >= 0) sub.walletMin = Number(b.walletMin);

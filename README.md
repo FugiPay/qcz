@@ -62,3 +62,16 @@ The database is MongoDB Atlas. The free M0 tier does **not** include automatic b
 
 ## Provider rates are private
 The public FAQ shows no kwacha lead prices. A provider sees their line's rate and bundles on the registration form once they choose their category, and staff can send a WhatsApp welcome message with the live rates after approving them (Providers > Review / wallet).
+
+
+## Ratings, price guide and work photos (update 15)
+
+- **Star ratings.** On a matched job, staff press "Ask client to rate (WhatsApp)". That makes a private link (`/#rate?t=...`) and opens WhatsApp with a ready message. The client taps 1 to 5 stars and may add a comment. One rating per job. Comments are seen only by staff; ratings of 1 or 2 stars are flagged "Low rating: follow up". The public directory shows a provider's average only after 3 ratings. Unmatching a job removes its rating.
+- **Customer price guide.** In Admin > Lines, each sub-service has "Add price guide" (for example `Typically K150 to K400`). Clients see it on the request form, with a note that the price is agreed directly with the provider. Empty means nothing is shown. No guide text is pre-filled: the client must supply the figures. This is separate from the private provider rates.
+- **Work photos.** Providers may add up to 4 optional photos when joining. They stay hidden until a senior staff member opens the provider and presses Approve. Approved photos show on the public directory (web and app). Staff can also add, hide or delete photos.
+
+## When the server is down (update 16)
+
+- The API now starts listening immediately and keeps retrying MongoDB instead of exiting, and answers `503` while the database is unreachable. `/health` shows `{ ok: true, database: true|false }`.
+- While the server is down or updating, the web and mobile app show a **Book via WhatsApp** button (wa.me/260976392848) with a pre-filled booking template, instead of a dead end. The same box appears if a form is submitted while the server is unreachable.
+- If the site shows this box for more than a few minutes, open the Render service logs. Common causes: MongoDB Atlas cluster paused or the Atlas network access list blocking Render, a wrong `MONGO_URI`, or a free Render service waking from sleep (takes about a minute).

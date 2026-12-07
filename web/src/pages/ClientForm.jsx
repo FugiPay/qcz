@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { api, money, savedCity, saveCity } from '../api.js';
-import { Field, Section, Success, QueueBanner, TermsLink, DynamicField } from '../components.jsx';
+import { Field, Section, Success, QueueBanner, TermsLink, DynamicField, Outage } from '../components.jsx';
 import { TARGET_NOTICE } from '../hours.js';
 
 const empty = { fullName: '', phone: '', city: '', area: '', landmark: '', description: '', service: '', agreed: false };
@@ -20,6 +20,7 @@ export default function ClientForm({ meta, prefill = {} }) {
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState('');
+  const [down, setDown] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const line = meta.categories.find((c) => c.id === category);
   const sub = line?.subServices.find((s) => s.name === f.service);
@@ -35,7 +36,8 @@ export default function ClientForm({ meta, prefill = {} }) {
       if (res.payUrl) { location.href = res.payUrl; return; } // secure Flutterwave checkout (mobile money or card)
       setDone(res.message); setF({ ...empty, city: f.city }); setDetails({}); setCategory(''); setArtisan(null);
     } catch (err) {
-      setErrors(err.errors || { form: err.message });
+      setErrors(err.errors || { form: err.down ? '' : err.message });
+      setDown(!!err.down);
       setBusy(false);
     }
   }
@@ -106,6 +108,7 @@ export default function ClientForm({ meta, prefill = {} }) {
       {errors.agreedToTerms && <span className="error">{errors.agreedToTerms}</span>}
       {errors.providerId && <span className="error">{errors.providerId}</span>}
       {errors.form && <p className="alert">{errors.form}</p>}
+      {down && <Outage compact />}
       <button className="btn btn-lg" disabled={busy || !f.agreed}>{busy ? 'Opening secure payment…' : `Pay ${fee} via Mobile Money & Submit Request`}</button>
       <p className="muted small">QCZ is a connector, not an employer. Agree prices and terms directly with the provider and take sensible precautions.</p>
     </form>

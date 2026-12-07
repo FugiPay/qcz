@@ -325,3 +325,7 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; } fieldset.plai
 .star-pick button { background: none; border: 0; font-size: 2.6rem; line-height: 1; color: #d9d9d9; cursor: pointer; padding: 2px 4px; } .star-pick button.on { color: #f5a623; }
 .photo-admin { display: flex; gap: 10px; flex-wrap: wrap; } .photo-admin .kyc-img img { opacity: 1; } .photo-admin .hidden-photo img { opacity: .4; }
 .pill-low { background: #fde8e8; color: #a11; }
+
+.outage { background: #fff8e8; border: 1px solid #f2dba6; border-radius: 16px; padding: 24px; margin: 28px 0; text-align: center; display: flex; flex-direction: column; gap: 12px; align-items: center; }
+.outage.compact { margin: 14px 0; padding: 16px; } .outage p { margin: 0; max-width: 460px; }
+.btn-wa { background: #1fa855; color: #fff; text-decoration: none; display: inline-block; }

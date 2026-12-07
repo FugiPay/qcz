@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Text, View, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
-import { api } from './api';
+import { Text, View, ScrollView, TouchableOpacity, ActivityIndicator, Image } from 'react-native';
+import { api, API_URL } from './api';
 import { Input, Select, Button, colors } from './ui';
 
 const initials = (n) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
@@ -69,7 +69,9 @@ export default function BrowseScreen({ meta, initialCategory = '', onRequest }) 
                 <Text key={sv} onPress={() => onRequest(sv, provider)} style={{ backgroundColor: '#e6f1f5', color: colors.brand, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 99, marginRight: 6, marginBottom: 6, fontSize: 12, overflow: 'hidden' }}>{sv}</Text>
               ))}
             </View>
+            {a.rating ? <Text style={{ color: '#b7791f', marginBottom: 6 }}>{'★'.repeat(Math.round(a.rating.avg))}{'☆'.repeat(5 - Math.round(a.rating.avg))}  <Text style={{ color: '#5b6b73' }}>{a.rating.avg} ({a.rating.count})</Text></Text> : null}
             {a.details ? <Text style={{ marginBottom: 6 }}>{a.details}</Text> : null}
+            {a.photos?.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>{a.photos.map((id) => <Image key={id} source={{ uri: `${API_URL}/photos/${id}` }} style={{ width: 84, height: 84, borderRadius: 8, marginRight: 6 }} />)}</ScrollView> : null}
             <Text style={{ color: '#5b6b73', marginBottom: 10 }}>📍 {[a.area, a.city].filter(Boolean).join(', ')}{a.experienceYears ? `  ·  ${a.experienceYears} yrs experience` : ''}</Text>
             <Button title={`Request ${name}`} onPress={() => onRequest(a.services[0], provider)} />
           </View>

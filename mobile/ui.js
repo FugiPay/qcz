@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, Linking } from 'react-native';
 import { Picker } from '@react-native-picker/picker';
 
 export const colors = { brand: '#0a4f66', accent: '#f59e0b', bg: '#f4f8fa' };
@@ -76,3 +76,23 @@ export function TermsModal({ visible, onClose }) {
     </Modal>
   );
 }
+
+const BOOKING_TEMPLATE = `Hello Quick Connect Zambia, I would like to book a service provider.
+
+Full name:
+Phone number:
+Service needed (e.g. plumber, driver, domestic help):
+Town and area / landmark:
+What I need done:
+Date and time (or "today / urgent"):`;
+
+// Shown instead of a dead end when the server is down or being updated
+export const Outage = ({ onRetry }) => (
+  <View style={{ backgroundColor: '#fff8e8', borderColor: '#f2dba6', borderWidth: 1, borderRadius: 14, padding: 16, marginVertical: 12 }}>
+    <Text style={{ fontWeight: '800', marginBottom: 6 }}>We are updating Quick Connect Zambia right now.</Text>
+    <Text style={{ marginBottom: 12 }}>You can still book. Tap the button, fill in the short WhatsApp message, and our dispatch desk will connect you with a provider.</Text>
+    <Button title="💬 Book via WhatsApp" onPress={() => Linking.openURL(`https://wa.me/260976392848?text=${encodeURIComponent(BOOKING_TEMPLATE)}`)} />
+    {onRetry ? <View style={{ marginTop: 8 }}><Button title="Try again" secondary onPress={onRetry} /></View> : null}
+    <Text style={{ marginTop: 8, color: '#5b6b73' }}>Or call 0976 392 848.</Text>
+  </View>
+);

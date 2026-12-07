@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Text, View, Linking } from 'react-native';
 import { api, money } from './api';
-import { Field, Input, Select, Button, Check, TermsModal } from './ui';
+import { Field, Input, Select, Button, Check, TermsModal, Outage } from './ui';
 
 const empty = { fullName: '', phone: '', city: '', area: '', description: '', service: '' };
 const lineOf = (meta, service) => meta.categories.find((c) => c.services.includes(service))?.id || '';
@@ -28,6 +28,7 @@ export default function ClientScreen({ meta, prefillService = '', prefillProvide
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState('');
+  const [down, setDown] = useState(false);
   const [waiting, setWaiting] = useState(null); // { id, url } while the client pays in the browser
   const timer = useRef(null);
   const set = (k) => (v) => setF((p) => ({ ...p, [k]: v }));
@@ -55,7 +56,7 @@ export default function ClientScreen({ meta, prefillService = '', prefillProvide
       else { setDone(res.message); }
       setF(empty); setDetails({}); setCategory(''); setArtisan(null); setAgreed(false);
     } catch (e) {
-      setErrors(e.errors || { form: e.message || 'Network error' });
+      setErrors(e.errors || { form: e.down ? '' : e.message || 'Network error' }); setDown(!!e.down);
     } finally { setBusy(false); }
   }
 
@@ -87,6 +88,7 @@ export default function ClientScreen({ meta, prefillService = '', prefillProvide
         {fee} Client Connecting / Booking Fee, paid by Mobile Money before your request is submitted. It rolls over as credit if QCZ cannot match you. Pay the service fee directly to the provider.
       </Text>
       <Err t={errors.form} />
+      {down ? <Outage /> : null}
       {artisan ? (
         <View style={{ backgroundColor: '#e6f1f5', borderRadius: 12, padding: 12, marginBottom: 14, flexDirection: 'row', alignItems: 'center' }}>
           <View style={{ flex: 1 }}><Text style={{ color: '#5b6b73', fontSize: 12 }}>You are requesting</Text><Text style={{ fontWeight: '700', color: '#073a4c' }}>{artisan.name}</Text></View>
@@ -100,6 +102,7 @@ export default function ClientScreen({ meta, prefillService = '', prefillProvide
       <Field label="Specific sub-service *" error={errors.service}>
         <Select value={f.service} onChange={set('service')} options={artisan ? [f.service].filter(Boolean) : line?.services || []} placeholder={line ? 'Choose…' : 'Choose a category first'} />
       </Field>
+      {sub?.guide ? <Text style={{ backgroundColor: '#eef8ee', padding: 10, borderRadius: 10, marginBottom: 12, overflow: 'hidden' }}>Price guide: {sub.guide}. This is only a guide: you agree the final price directly with the provider.</Text> : null}
       {sub?.highlight ? <Text style={{ backgroundColor: '#e6f1f5', padding: 10, borderRadius: 10, marginBottom: 12, overflow: 'hidden' }}>Pre-08:00 departures are handled by our After-Hours Transport & Emergency Desk (T&Cs apply).</Text> : null}
       {sub?.boarding && town?.boardingMin != null && town?.boardingMax != null ? <Text style={{ backgroundColor: '#e6f1f5', padding: 10, borderRadius: 10, marginBottom: 12, overflow: 'hidden' }}>Boarding houses in {town.name} typically cost {money(town.boardingMin)} – {money(town.boardingMax)} per month.</Text> : null}
       {line?.fields.map((d) => <DynamicField key={d.key} def={d} value={details[d.key]} onChange={(v) => setDetails((p) => ({ ...p, [d.key]: v }))} error={errors[`details.${d.key}`]} />)}

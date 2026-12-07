@@ -12,12 +12,15 @@ import { ensureFirstAdmin } from './services/staff.js';
 if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET is required');
 
 const app = express();
+let ready = false;
 app.use(cors({ origin: (process.env.CLIENT_ORIGIN || '*').split(',') }));
 // Provider sign-up and admin provider forms carry ID photos, so they accept bigger bodies (rate limited first)
-app.post('/api/providers', rateLimit({ windowMs: 60 * 60 * 1000, limit: 20 }), express.json({ limit: '12mb' }));
-app.use('/api/admin/providers', express.json({ limit: '12mb' }));
+app.post('/api/providers', rateLimit({ windowMs: 60 * 60 * 1000, limit: 20 }), express.json({ limit: '28mb' }));
+app.use('/api/admin/providers', express.json({ limit: '28mb' }));
 app.use(express.json({ limit: '50kb' }));
-app.get('/health', (_req, res) => res.json({ ok: true }));
+app.get('/health', (_req, res) => res.json({ ok: true, database: ready }));
+// While the database is unreachable, answer with a clear 503 instead of hanging; the website then offers the WhatsApp booking option
+app.use('/api', (_req, res, next) => (mongoose.connection.readyState === 1 && ready ? next() : res.status(503).json({ error: 'Service temporarily unavailable', down: true })));
 app.use('/api', api);
 app.use((err, _req, res, _next) => {
   if (!err.status) console.error(err);
@@ -25,9 +28,21 @@ app.use((err, _req, res, _next) => {
 });
 
 const port = process.env.PORT || 5000;
-mongoose
-  .connect(process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/qcz')
-  .then(ensureDefaults)
-  .then(ensureFirstAdmin)
-  .then(() => { startJobs(); app.listen(port, () => console.log(`QCZ API on :${port}`)); })
-  .catch((e) => { console.error('Mongo connection failed', e.message); process.exit(1); });
+// Start listening straight away (so the host sees the service as up) and keep retrying the database instead of exiting
+app.listen(port, () => console.log(`QCZ API on :${port}`));
+async function boot() {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await mongoose.connect(process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/qcz', { serverSelectionTimeoutMS: 8000 });
+      await ensureDefaults();
+      await ensureFirstAdmin();
+      ready = true; startJobs(); console.log('QCZ database ready');
+      return;
+    } catch (e) {
+      console.error(`Startup attempt ${attempt} failed: ${e.message}`);
+      await mongoose.disconnect().catch(() => {});
+      await new Promise((r) => setTimeout(r, Math.min(30000, attempt * 5000)));
+    }
+  }
+}
+boot();

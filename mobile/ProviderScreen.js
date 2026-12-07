@@ -2,13 +2,14 @@ import React, { useState } from 'react';
 import { Text, View, Image, TouchableOpacity, Linking } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { api, money, WEB_URL } from './api';
-import { Field, Input, Select, Button, Check, TermsModal } from './ui';
+import { Field, Input, Select, Button, Check, TermsModal, Outage } from './ui';
 
 const empty = { category: '', services: [], details: '', fullName: '', businessName: '', nrc: '', phone: '', altPhone: '', city: '', area: '', experienceYears: '', momoNumber: '', momoNetwork: '', guarantorName: '', guarantorPhone: '', agreedToTerms: false, acceptedStrikePolicy: false };
+const emptyWork = [];
 const emptyKyc = { nrcFront: '', nrcBack: '', selfie: '', proof: [] };
 
 // Photo slot: camera or library, resized and sent as a base64 data URL
-function Photo({ label, hint, value, onChange, multiple, selfie, error }) {
+function Photo({ label, hint, value, onChange, multiple, selfie, error, max = 3 }) {
   const list = multiple ? value : value ? [value] : [];
   async function pick(camera) {
     const opts = { mediaTypes: ['images'], quality: 0.5, base64: true, allowsEditing: false };
@@ -17,7 +18,7 @@ function Photo({ label, hint, value, onChange, multiple, selfie, error }) {
     const r = camera ? await ImagePicker.launchCameraAsync({ ...opts, cameraType: selfie ? 'front' : 'back' }) : await ImagePicker.launchImageLibraryAsync(opts);
     if (r.canceled || !r.assets?.[0]?.base64) return;
     const url = `data:image/jpeg;base64,${r.assets[0].base64}`;
-    onChange(multiple ? [...list, url].slice(0, 3) : url);
+    onChange(multiple ? [...list, url].slice(0, max) : url);
   }
   return (
     <Field label={label} hint={hint} error={error}>
@@ -29,7 +30,7 @@ function Photo({ label, hint, value, onChange, multiple, selfie, error }) {
           </TouchableOpacity>
         ))}
       </View>
-      {(multiple ? list.length < 3 : !list.length) ? (
+      {(multiple ? list.length < max : !list.length) ? (
         <View style={{ flexDirection: 'row' }}>
           <View style={{ flex: 1, marginRight: 6 }}><Button title="Take photo" secondary onPress={() => pick(true)} /></View>
           <View style={{ flex: 1 }}><Button title="Choose photo" secondary onPress={() => pick(false)} /></View>
@@ -42,9 +43,11 @@ function Photo({ label, hint, value, onChange, multiple, selfie, error }) {
 export default function ProviderScreen({ meta }) {
   const [f, setF] = useState(empty);
   const [kyc, setKyc] = useState(emptyKyc);
+  const [work, setWork] = useState(emptyWork);
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState('');
+  const [down, setDown] = useState(false);
   const [terms, setTerms] = useState(false);
   const set = (k) => (v) => setF((p) => ({ ...p, [k]: v }));
   const cat = meta.categories.find((c) => c.id === f.category);
@@ -54,10 +57,10 @@ export default function ProviderScreen({ meta }) {
   async function submit() {
     setBusy(true); setErrors({});
     try {
-      const res = await api.createProvider({ ...f, kyc });
-      setDone(res.message); setF(empty); setKyc(emptyKyc);
+      const res = await api.createProvider({ ...f, kyc, workPhotos: work });
+      setDone(res.message); setF(empty); setKyc(emptyKyc); setWork(emptyWork);
     } catch (e) {
-      setErrors(e.errors || { form: e.message || 'Network error' });
+      setErrors(e.errors || { form: e.down ? '' : e.message || 'Network error' }); setDown(!!e.down);
     } finally { setBusy(false); }
   }
 
@@ -76,6 +79,7 @@ export default function ProviderScreen({ meta }) {
       <Text style={{ fontSize: 22, fontWeight: '800', marginBottom: 4 }}>Join as a verified provider</Text>
       <Text style={{ color: '#5b6b73', marginBottom: 8 }}>QCZ is a connector, not an employer. Upload your ID documents so we can verify you, then top up your wallet to receive confirmed leads. The client pays you directly and QCZ takes no cut of your job price.</Text>
       {errors.form ? <Text style={{ color: '#b42318', marginBottom: 8 }}>{errors.form}</Text> : null}
+      {down ? <Outage /> : null}
 
       <Field label="Service category *" error={errors.category}>
         <Select value={cat ? cat.name : ''} onChange={(name) => setF((p) => ({ ...p, category: meta.categories.find((c) => c.name === name)?.id || '', services: [] }))} options={meta.categories.map((c) => c.name)} />
@@ -111,6 +115,9 @@ export default function ProviderScreen({ meta }) {
       <Photo label="Skill / licence / asset proof * (up to 3)" hint="Trade certificate, driver's licence with vehicle plate, or photos of your equipment or property." multiple value={kyc.proof} onChange={(v) => setKyc({ ...kyc, proof: v })} error={errors.proof} />
       <Field label="Local guarantor name *" error={errors.guarantorName}><Input value={f.guarantorName} onChangeText={set('guarantorName')} /></Field>
       <Field label="Guarantor phone *" error={errors.guarantorPhone}><Input keyboardType="phone-pad" value={f.guarantorPhone} onChangeText={set('guarantorPhone')} /></Field>
+
+      <Text style={{ fontSize: 18, fontWeight: '800', marginVertical: 8 }}>Show your work (optional)</Text>
+      <Photo label="Photos of jobs you have done (up to 4)" hint="Our team checks them, then they appear on your public profile. Never include people's faces or house numbers." multiple max={4} value={work} onChange={setWork} error={errors.workPhotos} />
 
       <Check label="I accept the 3-Strike Accountability Policy: 1st strike warning, 2nd strike 7-day suspension, 3rd strike permanent delisting and forfeiture of remaining wallet credit." checked={f.acceptedStrikePolicy} onPress={() => set('acceptedStrikePolicy')(!f.acceptedStrikePolicy)} />
       {errors.acceptedStrikePolicy ? <Text style={{ color: '#b42318' }}>{errors.acceptedStrikePolicy}</Text> : null}

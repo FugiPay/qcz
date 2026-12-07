@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { SafeAreaView, ScrollView, View, Text, TouchableOpacity, Linking, ActivityIndicator, Platform, StatusBar as RNStatusBar } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { api, WEB_URL } from './api';
-import { colors, Button } from './ui';
+import { colors, Button, Outage } from './ui';
 import BrowseScreen from './BrowseScreen';
 import ClientScreen from './ClientScreen';
 import ProviderScreen from './ProviderScreen';
@@ -45,7 +45,7 @@ export default function App() {
       {meta?.banner ? <View style={{ backgroundColor: colors.brand, padding: 10 }}><Text style={{ color: '#fff', textAlign: 'center', fontWeight: '600' }}>{meta.banner.text}</Text></View> : null}
       <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ padding: 16 }} keyboardShouldPersistTaps="handled">
         {err ? (
-          <View><Text style={{ color: '#b42318', marginBottom: 8 }}>{err}</Text><Button title="Retry" onPress={load} /></View>
+          <Outage onRetry={load} />
         ) : !meta ? (
           <ActivityIndicator color={colors.brand} />
         ) : tab === 'home' ? (

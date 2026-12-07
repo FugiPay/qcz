@@ -41,6 +41,6 @@ export function walletMinFor(line, serviceNames = []) {
 export const publicLine = (l) => ({
   id: l.key, name: l.name, icon: l.icon, blurb: l.blurb, placeholder: l.placeholder, fields: l.fields,
   services: l.subServices.filter((s) => s.active !== false).map((s) => s.name),
-  subServices: l.subServices.filter((s) => s.active !== false).map((s) => ({ name: s.name, hint: s.hint, highlight: !!s.highlight, boarding: !!s.boarding, unit: unitOf(l, s), leadPrice: priceOf(l, s), walletMin: s.walletMin ?? l.walletMin })),
+  subServices: l.subServices.filter((s) => s.active !== false).map((s) => ({ name: s.name, hint: s.hint, guide: s.guide || '', highlight: !!s.highlight, boarding: !!s.boarding, unit: unitOf(l, s), leadPrice: priceOf(l, s), walletMin: s.walletMin ?? l.walletMin })),
   leadPrice: l.leadPrice, walletMin: l.walletMin, unit: l.unit || 'lead', plans: l.plans,
 });

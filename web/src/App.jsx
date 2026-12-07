@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api, money, savedCity, saveCity } from './api.js';
-import { Logo, QueueBanner, TermsLink } from './components.jsx';
+import { Logo, QueueBanner, TermsLink, Outage } from './components.jsx';
 import { HOURS_TEXT, TARGET_NOTICE } from './hours.js';
 import Browse from './pages/Browse.jsx';
 import ClientForm from './pages/ClientForm.jsx';
@@ -104,7 +104,7 @@ export default function App() {
   const rate = page === 'rate'; // private rating link, works without the directory data
 
   useEffect(() => {
-    api.meta().then((m) => (Array.isArray(m.towns) && m.billing?.bookingFee ? setMeta(m) : setErr('The server is running the old version. Restart or redeploy the API from the new update, then refresh.'))).catch(() => setErr('Cannot reach the server. Please try again shortly.'));
+    api.meta().then((m) => (Array.isArray(m.towns) && m.billing?.bookingFee ? setMeta(m) : setErr('down'))).catch(() => setErr('down'));
     const onHash = () => { setOpen(false); setHash(location.hash.replace('#', '') || 'home'); window.scrollTo(0, 0); };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
@@ -131,7 +131,7 @@ export default function App() {
       {meta?.banner && !payResult && <div className="promo-banner"><div className="container">{meta.banner.text}</div></div>}
 
       <main>
-        {err && !privacy && !rate && <div className="container"><p className="alert">{err}</p></div>}
+        {err && !privacy && !rate && !faq && <div className="container narrow"><Outage /></div>}
         {meta && payResult && !privacy && <PayResult meta={meta} />}
         {privacy && <Privacy />}
         {faq && !privacy && !payResult && <Faq meta={meta} />}

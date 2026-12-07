@@ -4,6 +4,7 @@ const sub = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true, maxlength: 120 },
     hint: { type: String, trim: true, maxlength: 200 },
+    guide: { type: String, trim: true, maxlength: 160 }, // customer price guide shown to clients, e.g. "Typically K150 to K400, agreed with the provider"
     unit: { type: String, enum: ['lead', 'seat', 'worker'] }, // inherits the line's unit when empty
     leadPrice: { type: Number, min: 0 }, // overrides the line's price
     walletMin: { type: Number, min: 0 },
