@@ -20,10 +20,19 @@ export const normNrc = (v) => String(v || '').replace(/[^0-9a-z]/gi, '').toLower
 
 // First start: create the first Top-Level Admin from ADMIN_EMAIL + ADMIN_PASSWORD (only when nobody exists yet)
 export async function ensureFirstAdmin() {
+  const { ADMIN_EMAIL, ADMIN_PASSWORD, RESET_ADMIN } = process.env;
+  // Recovery: set RESET_ADMIN=true (with ADMIN_EMAIL and ADMIN_PASSWORD) and restart to create or repair that admin login. Remove RESET_ADMIN afterwards.
+  if (RESET_ADMIN === 'true' && ADMIN_EMAIL && ADMIN_PASSWORD) {
+    const email = ADMIN_EMAIL.toLowerCase().trim();
+    const h = await hashPassword(ADMIN_PASSWORD);
+    const s = await Staff.findOne({ email });
+    if (s) { Object.assign(s, { role: 'admin', active: true, ...h }); await s.save(); } else await Staff.create({ name: 'Admin', email, role: 'admin', ...h });
+    console.log(`RESET_ADMIN: admin login ready for ${email}. Remove RESET_ADMIN from the environment now.`);
+    return;
+  }
   if (await Staff.estimatedDocumentCount()) return;
-  const { ADMIN_EMAIL, ADMIN_PASSWORD } = process.env;
   if (!ADMIN_EMAIL || !ADMIN_PASSWORD) return;
-  await Staff.create({ name: 'Admin', email: ADMIN_EMAIL, role: 'admin', ...(await hashPassword(ADMIN_PASSWORD)) });
+  await Staff.create({ name: 'Admin', email: ADMIN_EMAIL.toLowerCase().trim(), role: 'admin', ...(await hashPassword(ADMIN_PASSWORD)) });
   console.log(`Created first admin login: ${ADMIN_EMAIL}`);
 }
 

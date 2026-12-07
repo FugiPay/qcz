@@ -75,3 +75,7 @@ The public FAQ shows no kwacha lead prices. A provider sees their line's rate an
 - The API now starts listening immediately and keeps retrying MongoDB instead of exiting, and answers `503` while the database is unreachable. `/health` shows `{ ok: true, database: true|false }`.
 - While the server is down or updating, the web and mobile app show a **Book via WhatsApp** button (wa.me/260976392848) with a pre-filled booking template, instead of a dead end. The same box appears if a form is submitted while the server is unreachable.
 - If the site shows this box for more than a few minutes, open the Render service logs. Common causes: MongoDB Atlas cluster paused or the Atlas network access list blocking Render, a wrong `MONGO_URI`, or a free Render service waking from sleep (takes about a minute).
+
+## Can't log in to the dashboard
+
+Staff log in at `https://qczambia.web.app/#admin` with **email and password**. If the first admin was never created or the password is lost: on Render set `ADMIN_EMAIL`, `ADMIN_PASSWORD` and `RESET_ADMIN=true`, redeploy, log in, then delete `RESET_ADMIN`. Wrong-password attempts are rate limited, so wait about 15 minutes after repeated failures.
