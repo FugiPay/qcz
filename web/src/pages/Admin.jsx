@@ -379,7 +379,7 @@ function ActivityTab({ token }) {
     <div className="card">
       <div className="toolbar"><select value={who} onChange={(e) => setWho(e.target.value)}><option value="">Everyone</option>{staff.map((s) => <option key={s._id} value={s._id}>{s.name}</option>)}</select></div>
       {err && <p className="error">{err}</p>}
-      <ul className="ledger">{rows.map((r) => <li key={r._id}><span>{when(r.at)}</span><span><b>{r.staffName}</b> · {r.action}{r.target ? ` · ${r.target}` : ''}{r.detail ? ` (${r.detail})` : ''}</span></li>)}</ul>
+      <ul className="ledger">{rows.map((r) => <li key={r._id}><span>{when(r.at)}</span><span><b>{r.staffName}</b> · {r.action}{r.target ? ` · ${r.target}` : ''}{r.detail ? ` (${r.detail.length > 140 ? r.detail.slice(0, 140) + '…' : r.detail})` : ''}</span></li>)}</ul>
       {!rows.length && !err && <p className="muted">No activity yet.</p>}
     </div>
   );
@@ -712,7 +712,7 @@ export default function Admin({ meta, reloadMeta = () => {} }) {
       {view === 'more' && (
         <div className="card admin-panel">
           <h3>Account</h3>
-          <p className="muted">{me ? `${me.name} · ${me.email || ''} · ${ROLE_NAMES[me.role] || me.role}` : ''}</p>
+          <p className="muted">{me ? [me.name, me.email, ROLE_NAMES[me.role] || me.role].filter(Boolean).join(' · ') : ''}</p>
           <button className="btn btn-light" onClick={signOut}>Sign out</button>
           {senior && <><h3 style={{ marginTop: 24 }}>Activity log</h3><ActivityTab token={token} /><h3 style={{ marginTop: 24 }}>Banner &amp; downloads</h3><SettingsTab token={token} isAdmin={isAdmin} /></>}
         </div>
