@@ -21,12 +21,15 @@ const schema = new mongoose.Schema(
     matchedAt: Date,
     leadCharge: { amount: Number, leads: Number }, // what the provider was charged on matching (refunded if unmatched)
     bookingFee: { type: Number, default: 0 },
-    bookingStatus: { type: String, enum: ['pending', 'paid', 'credit', 'unpaid'], default: 'pending' },
+    bookingStatus: { type: String, enum: ['pending', 'paid', 'credit', 'unpaid', 'waived', 'refunded'], default: 'pending' },
+    payMethod: { type: String, enum: ['online', 'ussd'], default: 'online' }, // ussd = client pays by mobile-money transfer and staff confirm it
+    quickTasks: [String], // what the client ticked on the form
+    completedAt: Date,
     creditIssued: { type: Boolean, default: false },
     unmatchedReason: String,
     submittedAt: Date, // when the booking fee was paid; the 20-minute clock starts here
     rateToken: { type: String, index: true, sparse: true, select: false }, // private link the client uses to rate the job
-    rating: { stars: { type: Number, min: 1, max: 5 }, comment: { type: String, maxlength: 500 }, at: Date },
+    rating: { stars: { type: Number, min: 1, max: 5 }, tags: [String], comment: { type: String, maxlength: 500 }, at: Date, followedUp: Boolean },
     slaAlertSent: { type: Boolean, default: false },
     // legacy (K100 model)
     connectionFee: { type: Number, default: 0 },

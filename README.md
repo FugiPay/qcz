@@ -79,3 +79,12 @@ The public FAQ shows no kwacha lead prices. A provider sees their line's rate an
 ## Can't log in to the dashboard
 
 Staff log in at `https://qczambia.web.app/#admin` with **email and password**. If the first admin was never created or the password is lost: on Render set `ADMIN_EMAIL`, `ADMIN_PASSWORD` and `RESET_ADMIN=true`, redeploy, log in, then delete `RESET_ADMIN`. Wrong-password attempts are rate limited, so wait about 15 minutes after repeated failures.
+
+## Update 18: client "Attention Needed" and Staff Dashboard proposal
+
+- **Dashboard** is now five views with a bottom nav: Home, Attention, Money (Money & Ledger plus Treasury & Escrow), Manage, More. Dispatchers do not see Money, Treasury, rates, Team, Q&A or payment settings.
+- **Settings in the dashboard** (Manage > Payment settings): booking fee (K0 = free promotion), USSD merchant numbers per network (blank = hidden), estimated gateway fee. Q&A is edited in Manage > Q&A. Quick-select tasks are edited per service line.
+- **Two-person rule**: K5 cash refunds, wallet credits/deductions that are not money received, and treasury sweeps need a second admin or the manager to approve (Attention > Approvals). Legacy env-var logins cannot approve.
+- **Ratings**: staff mark a matched job Completed, then send the rating link (`/rate/<token>`). 1-2 star ratings appear in Attention until marked followed up.
+- **Flutterwave K5.15**: the extra fee comes from the Flutterwave dashboard setting for who pays transaction fees (Settings > Business/Payments). Confirm with Flutterwave support. The code accepts any amount >= the expected one.
+- Photo attach fix: camera photos with an empty file type are now decoded by content; the join form keeps typed answers in the tab if the browser reloads after the camera.

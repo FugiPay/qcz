@@ -21,6 +21,27 @@ const get = (path, t) => req(path, { headers: authH(t) });
 export const photoUrl = (id) => `${BASE}/photos/${id}`;
 
 export const api = {
+  faq: () => req('/faq'),
+  adminFaq: (t) => get('/admin/faq', t),
+  addFaq: (t, b) => post('/admin/faq', t, b),
+  patchFaq: (t, id, b) => patch(`/admin/faq/${id}`, t, b),
+  delFaq: (t, id) => del(`/admin/faq/${id}`, t),
+  settings: (t) => get('/admin/settings', t),
+  saveSettings: (t, b) => put('/admin/settings', t, b),
+  complete: (t, id) => post(`/admin/requests/${id}/complete`, t),
+  ratingFollowup: (t, id) => post(`/admin/requests/${id}/rating-followup`, t),
+  manualPayments: (t) => get('/admin/manual-payments', t),
+  confirmManual: (t, id, reference) => post(`/admin/requests/${id}/confirm-manual`, t, { reference }),
+  refundRequest: (t, id, reason) => post(`/admin/requests/${id}/refund`, t, { reason }),
+  approvals: (t) => get('/admin/approvals', t),
+  approve: (t, id, note) => post(`/admin/approvals/${id}/approve`, t, { note }),
+  reject: (t, id, note) => post(`/admin/approvals/${id}/reject`, t, { note }),
+  attention: (t) => get('/admin/attention', t),
+  performance: (t, period) => get(`/admin/performance?period=${period}`, t),
+  money: (t, period, date) => get(`/admin/money?period=${period}${date ? `&date=${date}` : ''}`, t),
+  treasury: (t) => get('/admin/treasury', t),
+  reconcile: (t, actual, note) => post('/admin/treasury/reconcile', t, { actual, note }),
+  sweep: (t, amount, reason) => post('/admin/treasury/sweep', t, { amount, reason }),
   rateInfo: (token) => req(`/rate/${token}`),
   rate: (token, b) => req(`/rate/${token}`, { method: 'POST', body: JSON.stringify(b) }),
   ratingLink: (t, id) => post(`/admin/requests/${id}/rating-link`, t),
@@ -86,20 +107,30 @@ export const money = (n) => `K${Number(n || 0).toLocaleString()}`;
 export const slotName = { nrcFront: 'NRC front', nrcBack: 'NRC back', selfie: 'Selfie holding NRC', proof: 'Skill / licence / asset proof' };
 
 // Shrinks a photo in the browser before upload (phones take 4 MB+ pictures). Returns a JPEG data URL.
-export function compressImage(file, max = 1280, quality = 0.8) {
-  return new Promise((resolve, reject) => {
-    if (!file?.type?.startsWith('image/')) return reject(new Error('Please choose a photo (JPG or PNG)'));
-    const img = new Image();
-    const url = URL.createObjectURL(file);
-    img.onload = () => {
-      const scale = Math.min(1, max / Math.max(img.width, img.height));
-      const c = document.createElement('canvas');
-      c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(url);
-      resolve(c.toDataURL('image/jpeg', quality));
-    };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not read that photo')); };
+// Camera photos can arrive with an empty file type, rotated by EXIF, or as HEIC, so this decodes by content, not by file type.
+export async function compressImage(file, max = 1280, quality = 0.8) {
+  if (!file) throw new Error('No photo was received. Please try again.');
+  if (file.size === 0) throw new Error('The camera returned an empty photo. Please take it again.');
+  const name = String(file.name || '').toLowerCase();
+  if (/\.(heic|heif)$/.test(name) || /hei[cf]/.test(file.type || '')) {
+    // Safari converts these itself; if it did not, decoding below fails with a clear message
+  }
+  let bitmap;
+  try { bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { bitmap = null; }
+  if (!bitmap) bitmap = await new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file); const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not read that photo. Please take it again, or choose a JPG or PNG from your gallery.')); };
     img.src = url;
   });
+  const w = bitmap.width || bitmap.naturalWidth; const h = bitmap.height || bitmap.naturalHeight;
+  if (!w || !h) throw new Error('Could not read that photo. Please take it again.');
+  const scale = Math.min(1, max / Math.max(w, h));
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * scale); c.height = Math.round(h * scale);
+  c.getContext('2d').drawImage(bitmap, 0, 0, c.width, c.height);
+  bitmap.close?.();
+  const out = c.toDataURL('image/jpeg', quality);
+  if (!out || out.length < 100) throw new Error('Could not process that photo. Please try again.');
+  return out;
 }

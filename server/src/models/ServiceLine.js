@@ -46,6 +46,7 @@ const schema = new mongoose.Schema(
     unit: { type: String, enum: ['lead', 'seat', 'worker'], default: 'lead' },
     leadPrice: { type: Number, default: 0, min: 0 }, // paid by the provider per confirmed lead (kwacha)
     walletMin: { type: Number, default: 0, min: 0 }, // smallest wallet top-up
+    quickTasks: [{ type: String, trim: true, maxlength: 90 }], // the quick-select checkboxes on the request form ('Other' is always added)
     plans: [plan],
     fields: [field],
     subServices: [sub],

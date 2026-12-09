@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { api, money } from '../api.js';
 import { Field, Section, Success, TermsLink, PhotoInput, Outage } from '../components.jsx';
 
@@ -7,7 +7,9 @@ const emptyWork = [];
 const emptyKyc = { nrcFront: '', nrcBack: '', selfie: '', proof: [] };
 
 export default function ProviderForm({ meta }) {
-  const [f, setF] = useState(empty);
+  // The phone camera can reload the page when it returns; keep typed answers (not photos) in this tab
+  const [f, setF] = useState(() => { try { return { ...empty, ...JSON.parse(sessionStorage.getItem('qcz_join_draft') || '{}') }; } catch { return empty; } });
+  useEffect(() => { try { sessionStorage.setItem('qcz_join_draft', JSON.stringify({ ...f, agreedToTerms: false, acceptedStrikePolicy: false })); } catch { /* ignore */ } }, [f]);
   const [kyc, setKyc] = useState(emptyKyc);
   const [work, setWork] = useState(emptyWork);
   const [errors, setErrors] = useState({});
@@ -24,7 +26,7 @@ export default function ProviderForm({ meta }) {
     setBusy(true); setErrors({});
     try {
       const res = await api.createProvider({ ...f, kyc, workPhotos: work });
-      setDone(res.message); setF(empty); setKyc(emptyKyc); setWork(emptyWork);
+      setDone(res.message); try { sessionStorage.removeItem('qcz_join_draft'); } catch { /* ignore */ } setF(empty); setKyc(emptyKyc); setWork(emptyWork);
     } catch (err) {
       setErrors(err.errors || { form: err.down ? '' : err.message });
       setDown(!!err.down);

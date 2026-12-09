@@ -6,6 +6,39 @@
 
 const S = (name, hint, extra = {}) => ({ name, hint, ...extra });
 
+export const DEFAULT_QUICK_TASKS = {
+  "artisans": [
+    "Repair / fix a fault (leak, wiring, broken item)",
+    "New installation / fitting",
+    "Routine maintenance / servicing"
+  ],
+  "domestic": [
+    "Daily / once-off house cleaning & laundry",
+    "Full-time / live-in maid or nanny",
+    "Gardening / yard maintenance"
+  ],
+  "transport": [
+    "Local town drop-off / ride",
+    "Moving household goods / furniture (van or truck)",
+    "Parcel / document delivery"
+  ],
+  "property": [
+    "House / flat to rent",
+    "Student / worker boarding room",
+    "Plot / commercial space to rent or buy"
+  ],
+  "errands": [
+    "Grocery / market shopping & delivery",
+    "Bill payment / office & bank queueing",
+    "School run / personal pick-up"
+  ],
+  "hire": [
+    "Tents, chairs & tables hire",
+    "PA sound system & DJ / MC",
+    "Catering / event decor & setup"
+  ]
+};
+
 export const DEFAULT_LINES = [
   {
     key: 'artisans', name: 'Artisans', icon: '🔧', blurb: 'Plumbers, electricians, welders, mechanics and other skilled trades.',

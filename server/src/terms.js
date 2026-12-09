@@ -9,7 +9,7 @@ export const TERMS = {
     },
     {
       "h": "2. Client Booking & Connecting Fee (K5 Policy)",
-      "p": "Clients pay a non-refundable connecting/booking fee of K5 per request via Mobile Money (MTN, Airtel, Zamtel) or Flutterwave prior to final request submission. If QCZ is unable to match your request with an available verified provider, your K5 booking fee automatically rolls over as a platform credit toward your next request. QCZ does not collect or hold service fees in escrow; clients must negotiate, agree upon, and pay all service, labor, rental, delivery, or transport charges directly to the matched service provider upon satisfactory completion."
+      "p": "Clients pay a non-refundable connecting/booking fee of K5 per request via Mobile Money (MTN, Airtel, Zamtel), Flutterwave, or a manual USSD transfer confirmed by our team, prior to final request submission. If QCZ is unable to match your request with an available verified provider within 24 hours (or within the schedule you requested), your booking fee automatically rolls over as a platform credit toward your next request, OR you may ask for a Mobile Money cash refund of the booking fee within 7 days. A refund applies only if no provider contact details were passed on to you and the delay was not caused by your own cancellation. QCZ does not collect or hold service fees in escrow; clients must negotiate, agree upon, and pay all service, labor, rental, delivery, or transport charges directly to the matched service provider upon satisfactory completion."
     },
     {
       "h": "3. Safety, Direct Agreements & Client Precautions",

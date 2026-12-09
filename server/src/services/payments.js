@@ -3,6 +3,7 @@ import Transaction from '../models/Transaction.js';
 import Request from '../models/Request.js';
 import Payment from '../models/Payment.js';
 import { BILLING } from '../meta.js';
+import { getBookingFee } from './config.js';
 import { adjustWallet } from './billing.js';
 import { announceRequest } from './notify.js';
 import { createPaymentLink, verifyTransaction } from './flutterwave.js';
@@ -27,8 +28,8 @@ async function startPayment({ purpose, amount, provider, request, planKey, planN
 }
 
 // Client's K5 booking fee, paid before the request is submitted
-export const startBookingPayment = (request) =>
-  startPayment({ purpose: 'booking', amount: BILLING.bookingFee, request: request._id, customer: { name: request.fullName, phone: request.phone }, description: `Booking fee, ${request.service}` });
+export const startBookingPayment = async (request) =>
+  startPayment({ purpose: 'booking', amount: await getBookingFee(), request: request._id, customer: { name: request.fullName, phone: request.phone }, description: `Booking fee, ${request.service}` });
 
 // Provider wallet top-up (any amount above the minimum) or a prepaid pack of leads
 export const startTopupPayment = (provider, amount, email) =>
@@ -40,7 +41,7 @@ export const startPlanPayment = (provider, plan, email) =>
 async function applyEffects(tx) {
   if (tx.purpose === 'booking') {
     const r = await Request.findOneAndUpdate({ _id: tx.request, status: 'awaiting_payment' }, { status: 'new', bookingStatus: 'paid', bookingFee: tx.amount, submittedAt: new Date() }, { new: true });
-    await Payment.create({ kind: 'booking', amount: tx.amount, request: tx.request, txRef: tx.txRef, method: 'flutterwave', note: 'K5 booking fee (Flutterwave)' });
+    await Payment.create({ kind: 'booking', amount: tx.amount, request: tx.request, txRef: tx.txRef, method: 'flutterwave', note: 'Booking fee (Flutterwave)' });
     if (r) announceRequest(r);
   } else if (tx.purpose === 'topup') {
     await adjustWallet(tx.provider, { money: tx.amount, kind: 'topup', amount: tx.amount, txRef: tx.txRef, method: 'flutterwave', note: 'Wallet top-up (Flutterwave)' });

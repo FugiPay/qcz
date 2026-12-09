@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { api, money } from '../api.js';
 import { Field } from '../components.jsx';
+import { UssdSteps } from './UssdSteps.jsx';
 
 // Providers top up their prepaid wallet or buy a bundle. Everything rolls over with no expiry; dispatch pauses at K0.
 export default function Wallet({ meta }) {
@@ -10,6 +11,7 @@ export default function Wallet({ meta }) {
   const [amount, setAmount] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [manual, setManual] = useState(null);
 
   async function lookup(e) {
     e.preventDefault(); setBusy(true); setErr('');
@@ -21,7 +23,12 @@ export default function Wallet({ meta }) {
     try { const { link } = await api.walletPay({ phone, email: email || undefined, ...body }); location.href = link; }
     catch (e2) { setErr(e2.code === 'PAYMENTS_OFF' || e2.status === 503 ? 'Online payment is not available yet. Please contact QCZ on 0976 392 848 to top up.' : e2.message); setBusy(false); }
   }
+  const refCode = info ? (info.qczId || '') : '';
   const unitWord = { seat: 'per seat', worker: 'per worker' }[info?.unit] || 'per lead';
+
+  if (manual) return <div className="container narrow"><UssdSteps meta={meta} title="Top up by phone menu (USSD)" amount={manual.amount} reference={manual.ref}
+    extra={<p>Your wallet is credited once our team confirms the payment. Your QCZ ID is <b>{info?.qczId}</b>{info?.nrcRef ? <> and your NRC reference is <b>{info.nrcRef}</b></> : null}.</p>}
+    onDone={() => setManual(null)} /></div>;
 
   return (
     <div className="container narrow">
@@ -50,6 +57,7 @@ export default function Wallet({ meta }) {
               <button className="btn" disabled={busy} onClick={() => pay({ type: 'topup', amount: Number(amount) })}>Pay {money(amount)}</button>
             </div>
             <small className="muted">Minimum top-up {money(info.walletMin)}.</small>
+            {meta?.ussd && <button type="button" className="link-btn" onClick={() => setManual({ amount: Number(amount), ref: info.qczId })}>Prefer to pay by phone menu (USSD)? Show steps</button>}
           </div>
 
           {info.plans.length > 0 && (

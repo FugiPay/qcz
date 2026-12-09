@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, waLink, money, slotName } from '../api.js';
 import { PhotoInput, Stars } from '../components.jsx';
+import { Attention, Performance, Money, Treasury, PaySettings, FaqEditor } from './AdminPanels.jsx';
 
 const fmtDate = (d) => new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 const when = (d) => new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ', ' + new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -37,6 +38,7 @@ function ProviderModal({ provider, meta, token, onClose, onChanged }) {
   const [ledger, setLedger] = useState([]);
   const [m, setM] = useState(''); const [l, setL] = useState(''); const [note, setNote] = useState(''); const [cash, setCash] = useState(false);
   const [sNote, setSNote] = useState('');
+  const [viaUssd, setViaUssd] = useState(false);
   const [up, setUp] = useState({ nrcFront: '', nrcBack: '', selfie: '', proof: [] });
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const loadKyc = useCallback(() => api.kyc(token, p._id).then(setKyc).catch((e) => setErr(e.message)), [token, p._id]);
@@ -44,7 +46,8 @@ function ProviderModal({ provider, meta, token, onClose, onChanged }) {
   const loadPhotos = useCallback(() => api.providerPhotos(token, p._id).then(setPhotos).catch(() => {}), [token, p._id]);
   useEffect(() => { loadKyc(); loadLedger(); loadPhotos(); }, [loadKyc, loadLedger, loadPhotos]);
 
-  const run = async (fn) => { setBusy(true); setErr(''); try { const r = await fn(); if (r && r._id) { setP((o) => ({ ...o, ...r })); onChanged(r); } await loadLedger(); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
+  const [info, setInfo] = useState('');
+  const run = async (fn) => { setBusy(true); setErr(''); setInfo(''); try { const r = await fn(); if (r?.pending) setInfo(r.message); if (r && r._id) { setP((o) => ({ ...o, ...r })); onChanged(r); } await loadLedger(); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
   const slot = (s) => kyc?.filter((f) => f.slot === s) || [];
   const del = (id) => window.confirm('Delete this document?') && run(async () => { await api.delKyc(token, id); await loadKyc(); });
   const upload = () => run(async () => { await api.uploadKyc(token, p._id, up); setUp({ nrcFront: '', nrcBack: '', selfie: '', proof: [] }); await loadKyc(); });
@@ -53,7 +56,7 @@ function ProviderModal({ provider, meta, token, onClose, onChanged }) {
 
   return (
     <Modal title={`${provName(p)}`} onClose={onClose} wide>
-      <p className="muted">{p.fullName} · {p.phone} · MoMo: {p.momoNumber ? `${p.momoNetwork} ${p.momoNumber}` : 'none'} · Guarantor: {p.guarantorName ? `${p.guarantorName} ${p.guarantorPhone || ''}` : 'none'} · 3-Strike policy {p.acceptedStrikePolicy ? 'accepted' : 'not accepted'}</p>
+      <p className="muted">{p.code ? <b>{p.code} · </b> : null}{p.fullName} · {p.phone} · MoMo: {p.momoNumber ? `${p.momoNetwork} ${p.momoNumber}` : 'none'} · Guarantor: {p.guarantorName ? `${p.guarantorName} ${p.guarantorPhone || ''}` : 'none'} · 3-Strike policy {p.acceptedStrikePolicy ? 'accepted' : 'not accepted'}</p>
 
       <h4>ID verification (staff only)</h4>
       <p className="hint">Check that the face on the selfie matches the NRC and that the Mobile Money name matches the NRC name.</p>
@@ -108,7 +111,10 @@ function ProviderModal({ provider, meta, token, onClose, onChanged }) {
         <input placeholder="Note (e.g. MoMo ref)" value={note} onChange={(e) => setNote(e.target.value)} />
       </div>
       <label className="check"><input type="checkbox" checked={cash} onChange={(e) => setCash(e.target.checked)} /><span>This is money QCZ received from the provider (counts as a top-up)</span></label>
-      <button className="btn btn-sm" disabled={busy} onClick={() => run(async () => { const r = await api.wallet(token, p._id, { money: Number(m || 0), leads: Number(l || 0), note, receivedCash: cash }); setM(''); setL(''); setNote(''); setCash(false); return r; })}>Apply to wallet</button>
+      {cash && <label className="check"><input type="checkbox" checked={viaUssd} onChange={(e) => setViaUssd(e.target.checked)} /><span>Received by USSD / mobile money (put the transaction ID in the note)</span></label>}
+      {!cash && <p className="hint">Free credit or a deduction is not money received, so a reason is needed and a second admin must approve it.</p>}
+      {info && <p className="note">{info}</p>}
+      <button className="btn btn-sm" disabled={busy} onClick={() => run(async () => { const r = await api.wallet(token, p._id, { money: Number(m || 0), leads: Number(l || 0), note, receivedCash: cash, method: cash && viaUssd ? 'ussd' : 'manual' }); setM(''); setL(''); setNote(''); setCash(false); return r; })}>Apply to wallet</button>
 
       <h4>3-Strike policy: {p.strikes || 0} of 3 {suspended(p) && <span className="pill pill-warn">Suspended until {fmtDate(p.suspendedUntil)}</span>}</h4>
       <div className="row2">
@@ -202,6 +208,18 @@ function PlansEditor({ line, token, onSaved }) {
   );
 }
 
+function QuickTasksEditor({ line, go, token }) {
+  const [t, setT] = useState([...(line.quickTasks || []), '', '', ''].slice(0, 3));
+  return (
+    <div>
+      <b>Quick-select tasks (up to 3)</b>
+      <p className="hint">Clients tick these on the request form. A client can also choose "Other" and describe the job.</p>
+      {t.map((x, i) => <input key={i} placeholder={`Quick task ${i + 1}`} value={x} maxLength={90} onChange={(e) => setT(t.map((y, k) => (k === i ? e.target.value : y)))} />)}
+      <button className="btn btn-sm" onClick={() => go(() => api.patchLine(token, line._id, { quickTasks: t.map((x) => x.trim()).filter(Boolean) }))}>Save quick tasks</button>
+    </div>
+  );
+}
+
 function LineCard({ line, token, onSaved, onErr, canEdit }) {
   const [v, setV] = useState({ leadPrice: line.leadPrice, walletMin: line.walletMin, unit: line.unit });
   const [sub, setSub] = useState({ name: '', hint: '' });
@@ -225,6 +243,7 @@ function LineCard({ line, token, onSaved, onErr, canEdit }) {
       {open && canEdit && (
         <>
           <PlansEditor line={line} token={token} onSaved={onSaved} />
+          <QuickTasksEditor line={line} go={go} token={token} />
           <b>Sub-services</b>
           <ol className="subs">
             {line.subServices.map((s) => (
@@ -403,6 +422,11 @@ export default function Admin({ meta, reloadMeta = () => {} }) {
   const [email, setEmail] = useState('');
   const [pw, setPw] = useState('');
   const [tab, setTab] = useState('requests');
+  const [view, setView] = useState('home'); // home | attention | money | manage | more
+  const [moneyTab, setMoneyTab] = useState('ledger');
+  const [notice, setNotice] = useState('');
+  const [alertsHidden, setAlertsHidden] = useState(() => sessionStorage.getItem('qcz_alerts_hidden') === '1');
+  const [attFilter, setAttFilter] = useState('all');
   const [requests, setRequests] = useState([]);
   const [providers, setProviders] = useState([]);
   const [summary, setSummary] = useState(null);
@@ -440,14 +464,21 @@ export default function Admin({ meta, reloadMeta = () => {} }) {
     const w = window.open('', '_blank'); // opened first so the browser allows it after the request
     try {
       const { token: t } = await api.ratingLink(token, row._id);
-      const link = `${location.origin}/#rate?t=${t}`;
+      const link = `${location.origin}/rate/${t}`;
       const text = `Hello ${row.fullName.split(' ')[0]}, thank you for using Quick Connect Zambia. How did ${provName(row.matchedProvider)} do for your ${row.service}? Please rate them (takes 10 seconds): ${link}`;
       if (w) w.location.href = `${waLink(row.phone)}?text=${encodeURIComponent(text)}`; else window.prompt('Send this message to the client:', text);
     } catch (e) { w?.close(); throw e; }
   });
   const doUnmatch = guard(async (row) => { if (!window.confirm('Unmatch this request? The provider is refunded the lead.')) return; await api.unmatch(token, row._id); await load(); });
+  const feeLabel = money(meta.billing?.bookingFee ?? 5);
+  const doComplete = guard(async (row) => { await api.complete(token, row._id); await load(); });
+  const doRefund = guard(async (row) => {
+    const reason = window.prompt(`Cash refund of ${feeLabel} to ${row.fullName}. Reason for the audit log (a second admin must approve):`, 'No provider found, client asked for a refund');
+    if (!reason) return;
+    const r = await api.refundRequest(token, row._id, reason); setNotice(r.message); await load();
+  });
   const doUnmatched = guard(async (row) => {
-    if (!window.confirm(`Close this request and give ${row.fullName} a K5 credit? Use this only when no provider could be found.`)) return;
+    if (!window.confirm(`Close this request and give ${row.fullName} a ${feeLabel} credit? Use this only when no provider could be found.`)) return;
     const reason = window.prompt('No provider could be found. Reason (shown in the log):', 'No provider available');
     if (reason === null) return;
     await api.unmatched(token, row._id, reason); await load();
@@ -459,7 +490,7 @@ export default function Admin({ meta, reloadMeta = () => {} }) {
     const t = q.trim().toLowerCase();
     return rows.filter((r) =>
       (!statusFilter || r.status === statusFilter) && (!catFilter || r.category === catFilter) && (!cityFilter || r.city === cityFilter) &&
-      (!t || [r.fullName, r.businessName, r.phone, r.city, r.area, r.service, r.description, ...(r.services || []), ...Object.values(r.details && typeof r.details === 'object' ? r.details : {})].join(' ').toLowerCase().includes(t)));
+      (!t || [r.code, r.fullName, r.businessName, r.phone, ...(r.quickTasks || []), r.city, r.area, r.service, r.description, ...(r.services || []), ...Object.values(r.details && typeof r.details === 'object' ? r.details : {})].join(' ').toLowerCase().includes(t)));
   }, [rows, q, statusFilter, catFilter, cityFilter]);
 
   const role = me?.role || 'dispatcher';
@@ -499,6 +530,7 @@ export default function Admin({ meta, reloadMeta = () => {} }) {
     <article className={`row-card${r.overdue ? ' overdue' : ''}`}>
       <div className="rc-col rc-who">
         <strong>{r.fullName}</strong>
+        {r.code && <span className="pill">{r.code}</span>}
         <a href={waLink(r.phone)} target="_blank" rel="noreferrer">{r.phone}</a>
         <span className="rc-sub">{r.city}{r.area ? `, ${r.area}` : ''}{r.landmark ? `, ${r.landmark}` : ''}</span>
         <span className="rc-time">{when(r.createdAt)}</span>
@@ -506,9 +538,10 @@ export default function Admin({ meta, reloadMeta = () => {} }) {
       </div>
       <div className="rc-col rc-what">
         <div className="rc-tags"><span className="tag">{catName(r.category)}</span><strong>{r.service}{r.quantity > 1 ? ` ×${r.quantity}` : ''}</strong></div>
+        {!!r.quickTasks?.length && <div className="chips">{r.quickTasks.map((t) => <span key={t} className="chip">{t}</span>)}</div>}
         {detailText(r) && <p>{detailText(r)}</p>}
         {r.description && <p>{r.description}</p>}
-        <span className="rc-sub">{r.bookingStatus === 'credit' ? 'Booking: paid with credit' : r.bookingStatus === 'paid' ? `Booking: ${money(r.bookingFee)} paid` : `Booking: ${r.bookingStatus || ''}`}</span>
+        <span className="rc-sub">{r.bookingStatus === 'waived' ? 'Booking: fee waived' : r.bookingStatus === 'refunded' ? 'Booking: cash refunded' : r.bookingStatus === 'credit' ? 'Booking: paid with credit' : r.bookingStatus === 'paid' ? `Booking: ${money(r.bookingFee)} paid` : `Booking: ${r.bookingStatus || ''}`}</span>
         {r.creditIssued && <span className="pill pill-ok">{money(r.creditIssued)} credit issued</span>}
         {r.unmatchedReason && <span className="rc-sub">Unmatched: {r.unmatchedReason}</span>}
       </div>
@@ -520,13 +553,20 @@ export default function Admin({ meta, reloadMeta = () => {} }) {
             {r.matchedProvider && <a href={waLink(r.matchedProvider.phone)} target="_blank" rel="noreferrer">{r.matchedProvider.phone}</a>}
             <div className="row-actions">
               {r.matchedProvider && <a className="btn btn-sm btn-wa" target="_blank" rel="noreferrer" href={`${waLink(r.phone)}?text=${encodeURIComponent(shareMsg(r, r.matchedProvider))}`}>Send provider details</a>}
+              <button className="btn btn-sm" onClick={() => doComplete(r)}>Mark completed</button>
               <button className="link-danger" onClick={() => doUnmatch(r)}>Unmatch</button>
             </div>
-            {r.rating?.stars
-              ? <div><Stars avg={r.rating.stars} count={1} />{r.rating.stars <= 2 && <span className="pill pill-low">Low rating: follow up</span>}{r.rating.comment && <p className="rc-sub">“{r.rating.comment}”</p>}</div>
-              : <button className="link-btn" onClick={() => doRate(r)}>Ask client to rate (WhatsApp)</button>}
+            {r.rating?.stars && <div><Stars avg={r.rating.stars} count={1} />{r.rating.stars <= 2 && !r.rating.followedUp && <span className="pill pill-low">Low rating: follow up</span>}</div>}
           </>
-        ) : r.status === 'closed' ? <span className="status s-closed">Closed</span> : matching?.id === r._id ? (
+        ) : r.status === 'closed' ? (
+          <>
+            <span className="status s-closed">{r.matchedProvider ? 'Completed' : 'Closed'}</span>
+            {r.matchedProvider && <strong>{provName(r.matchedProvider)}</strong>}
+            {r.matchedProvider && (r.rating?.stars
+              ? <div><Stars avg={r.rating.stars} count={1} />{!!r.rating.tags?.length && <span className="rc-sub"> {r.rating.tags.join(' · ')}</span>}{r.rating.stars <= 2 && (r.rating.followedUp ? <span className="pill">Followed up</span> : <><span className="pill pill-low">Low rating: follow up</span> <button className="link-btn" onClick={guard(async () => { await api.ratingFollowup(token, r._id); await load(); })}>Mark followed up</button></>)}{r.rating.comment && <p className="rc-sub">“{r.rating.comment}”</p>}</div>
+              : <button className="btn btn-sm btn-wa" onClick={() => doRate(r)}>Send rating link (WhatsApp)</button>)}
+          </>
+        ) : r.status === 'awaiting_payment' ? <span className="status">Awaiting payment</span> : matching?.id === r._id ? (
           <div className="match-box">
             <select value={matching.providerId} onChange={(e) => setMatching({ id: r._id, providerId: e.target.value })}>
               <option value="">Choose provider…</option>
@@ -546,7 +586,7 @@ export default function Admin({ meta, reloadMeta = () => {} }) {
               </select>
               <button className="btn btn-sm" onClick={() => setMatching({ id: r._id, providerId: '' })}>Match to provider</button>
             </div>
-            {senior && <button className="link-danger" onClick={() => doUnmatched(r)}>No provider found (credit K5)</button>}
+            {senior && <div className="row-actions"><button className="link-danger" onClick={() => doUnmatched(r)}>No provider found (credit {feeLabel})</button><button className="link-danger" onClick={() => doRefund(r)}>Unmatched – Issue {feeLabel} Refund</button></div>}
           </>
         )}
       </div>
@@ -557,6 +597,7 @@ export default function Admin({ meta, reloadMeta = () => {} }) {
     <article className="row-card">
       <div className="rc-col rc-who">
         <strong>{provName(p)}</strong>
+        {p.code && <span className="pill">{p.code}</span>}
         {p.businessName && <span className="rc-sub">{p.fullName}</span>}
         <a href={waLink(p.phone)} target="_blank" rel="noreferrer">{p.phone}</a>
         <span className="rc-sub">{p.area}, {p.city}</span>
@@ -583,69 +624,103 @@ export default function Admin({ meta, reloadMeta = () => {} }) {
   );
 
   const statuses = tab === 'requests' ? meta.statuses.filter((s) => s !== 'awaiting_payment') : meta.providerStatuses;
+  const goManage = (t, status = '') => { setView('manage'); setTab(t); setTimeout(() => setStatusFilter(status), 0); };
+  const actions = {
+    openAttention: (f) => { setAttFilter(f); setView('attention'); },
+    assign: (i) => { setView('manage'); setTab('requests'); setTimeout(() => { setStatusFilter(''); setQ(i.code || ''); setMatching({ id: i.id, providerId: '' }); }, 0); },
+    reviewKyc: (id) => { const p = providers.find((x) => x._id === id); if (p) setProvView(p); else goManage('providers', 'pending'); },
+  };
+  const catLabel = (id) => catName(id);
+  const MANAGE = [['requests', `Requests`, requests.length], ['providers', 'Providers', providers.length], ...(senior ? [['lines', 'Service lines & rates'], ['towns', 'Towns & regions']] : []), ...(isAdmin ? [['team', 'Team & staff']] : []), ...(senior ? [['faq', 'Q&A'], ['pay', 'Payment settings']] : [])];
+  const signOut = () => { sessionStorage.removeItem('qcz_token'); sessionStorage.removeItem('qcz_me'); setToken(''); };
+  const NAV = [['home', '🏠', 'Home'], ['attention', '🔔', 'Attention'], ...(senior ? [['money', '💰', 'Money']] : []), ['manage', '🗂️', 'Manage'], ['more', '⋯', 'More']];
+  const attnCount = overdue + count(requests, 'new') + (senior ? count(providers, 'pending') : 0);
+
   return (
     <div className="admin">
       <div className="admin-head">
         <div><h2>Staff dashboard</h2><span className="muted">{me ? `${me.name} · ${ROLE_NAMES[me.role] || me.role}` : 'Requests, providers, rates and towns'}</span></div>
-        <div className="row-actions">
-          <button className="btn btn-light btn-sm" onClick={load}>Refresh</button>
-          <button className="btn btn-light btn-sm" onClick={() => { sessionStorage.removeItem('qcz_token'); sessionStorage.removeItem('qcz_me'); setToken(''); }}>Sign out</button>
+        <div className="row-actions"><button className="btn btn-light btn-sm" onClick={load}>Refresh</button></div>
+      </div>
+      {notice && <p className="note alerts-banner"><span>{notice}</span><button className="link-btn" onClick={() => setNotice('')}>Dismiss</button></p>}
+      {err && view !== 'manage' && <p className="error">{err}</p>}
+
+      {view === 'home' && (
+        <>
+          {meta.alertsConfigured === false && !alertsHidden && (
+            <p className="note alerts-banner"><span><b>Alerts aren't set up yet.</b> Staff are not notified of new or overdue requests. Configure the alert settings on the server. Until then, check Needs Attention often.</span><button className="link-btn" onClick={() => { sessionStorage.setItem('qcz_alerts_hidden', '1'); setAlertsHidden(true); }}>Dismiss</button></p>
+          )}
+          {!meta.paymentsReady && <p className="note">Online payments are off. Booking fees and wallet top-ups cannot be collected until Flutterwave is configured.</p>}
+          <section className="dash-sec"><h3>Needs attention</h3><Attention token={token} senior={senior} actions={actions} onChanged={load} /></section>
+          <section className="dash-sec"><h3>Performance &amp; insights</h3><Performance token={token} senior={senior} catName={catLabel} /></section>
+          {summary && senior && (
+            <section className="dash-sec"><h3>Money</h3>
+              <div className="stats four">{revenue.map(([label, n]) => <div key={label} className="stat ok"><span className="stat-n">{n}</span><span>{label}</span></div>)}</div>
+              <button className="link-btn" onClick={() => { setView('money'); setMoneyTab('ledger'); }}>How do these add up? View breakdown</button>
+            </section>
+          )}
+          <section className="dash-sec"><h3>Management</h3>
+            <div className="chipbar">{MANAGE.map(([k, l]) => <button key={k} onClick={() => goManage(k)}>{l}</button>)}</div>
+          </section>
+        </>
+      )}
+
+      {view === 'attention' && <section className="dash-sec"><h3>Needs attention</h3><Attention key={attFilter} token={token} senior={senior} actions={actions} onChanged={load} full /></section>}
+
+      {view === 'money' && senior && (
+        <section className="dash-sec">
+          <div className="seg" style={{ marginBottom: 12 }}><button className={moneyTab === 'ledger' ? 'on' : ''} onClick={() => setMoneyTab('ledger')}>Money &amp; Ledger</button><button className={moneyTab === 'treasury' ? 'on' : ''} onClick={() => setMoneyTab('treasury')}>Treasury &amp; Escrow</button></div>
+          {moneyTab === 'ledger' ? <Money token={token} /> : <Treasury token={token} />}
+          {summary?.breakdown && moneyTab === 'ledger' && (() => { const x = summary.breakdown; return (
+            <details className="how-adds"><summary>Wallet breakdown</summary><ul>
+              <li><b>Provider top-ups {money(summary.providerTopups)}</b> = wallet top-ups {money(x.walletTopups)} + bundles sold {money(x.bundlesSold)}.</li>
+              <li><b>Provider wallets held {money(summary.walletBalances)}</b> = wallet top-ups {money(x.walletTopups)} − lead fees used {money(x.leadFeesUsed)}{x.adjustments ? ` + staff adjustments ${money(x.adjustments)}` : ''}{x.forfeited ? ` − forfeited ${money(x.forfeited)}` : ''}.</li>
+              <li>Bundle leads left across all providers: {x.bundleLeadsLeft}.</li>
+            </ul></details>); })()}
+        </section>
+      )}
+
+      {view === 'manage' && (
+        <div className="card admin-panel">
+          <div className="chipbar">{MANAGE.map(([k, l, n]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}{n !== undefined ? ` (${n})` : ''}</button>)}</div>
+
+          {(tab === 'requests' || tab === 'providers') && (
+            <>
+              <div className="toolbar">
+                <input className="search" placeholder="Search name, phone, code, area or job…" value={q} onChange={(e) => setQ(e.target.value)} />
+                <select value={cityFilter} onChange={(e) => setCityFilter(e.target.value)}><option value="">All towns</option>{meta.towns.map((t) => <option key={t._id}>{t.name}</option>)}</select>
+                <select value={catFilter} onChange={(e) => setCatFilter(e.target.value)}><option value="">All lines</option>{meta.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+                <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}><option value="">All statuses</option>{statuses.map((s) => <option key={s} value={s}>{s}</option>)}</select>
+                {tab === 'providers' && senior && <button className="btn btn-sm" onClick={() => setEditing(null)}>+ Add provider</button>}
+              </div>
+              <div className="result-bar"><span>{filtered.length} {filtered.length === 1 ? 'result' : 'results'}</span>{filtersOn && <button className="link-btn" onClick={clearFilters}>Clear filters</button>}</div>
+              {err && <p className="error">{err}</p>}
+              <div className="rows">
+                {filtered.map((r) => (tab === 'requests' ? <RequestRow key={r._id} r={r} /> : <ProviderRow key={r._id} p={r} />))}
+                {!filtered.length && <div className="empty-rows">{filtersOn ? 'Nothing matches these filters.' : 'Nothing here yet.'}</div>}
+              </div>
+            </>
+          )}
+          {tab === 'lines' && senior && <LinesTab token={token} reloadMeta={reloadMeta} canEdit={isAdmin} />}
+          {tab === 'towns' && senior && <TownsTab token={token} reloadMeta={reloadMeta} canEdit={isAdmin} />}
+          {tab === 'team' && isAdmin && <TeamTab token={token} me={me} />}
+          {tab === 'faq' && senior && <FaqEditor token={token} isAdmin={isAdmin} />}
+          {tab === 'pay' && senior && <PaySettings token={token} isAdmin={isAdmin} onSaved={reloadMeta} />}
         </div>
-      </div>
-      {meta.alertsConfigured === false && <p className="note">WhatsApp / email alerts are not set up yet, so staff are not notified of new requests or 20-minute overdue requests. Add the alert settings on the server to turn them on. Until then, watch the "Over {meta.slaMinutes} min" box here.</p>}
-      {!meta.paymentsReady && <p className="note">Online payments are off. Booking fees and wallet top-ups cannot be collected until Flutterwave is configured.</p>}
+      )}
 
-      <div className="stat-groups">
-        <div><h4 className="group-title">Needs attention</h4>
-          <div className="stats">{attention.map(([label, n, fn]) => <button key={label} className={`stat warn${label.startsWith('Over') && n ? ' hot' : ''}`} onClick={fn}><span className="stat-n">{n}</span><span>{label}</span></button>)}</div></div>
-        {summary && <div><h4 className="group-title">Money</h4>
-          <div className="stats four">{revenue.map(([label, n]) => <div key={label} className="stat ok"><span className="stat-n">{n}</span><span>{label}</span></div>)}</div>
-          <details className="how-adds">
-            <summary>How do these add up?</summary>
-            {summary.breakdown && (() => { const x = summary.breakdown; return (
-              <ul>
-                <li><b>Provider top-ups {money(summary.providerTopups)}</b> = wallet top-ups {money(x.walletTopups)} + bundles sold {money(x.bundlesSold)}.</li>
-                <li>Bundles buy leads, not wallet money, so they never show in "Provider wallets held".</li>
-                <li><b>Provider wallets held {money(summary.walletBalances)}</b> = wallet top-ups {money(x.walletTopups)} − lead fees used {money(x.leadFeesUsed)}{x.adjustments ? ` + staff adjustments ${money(x.adjustments)}` : ''}{x.forfeited ? ` − forfeited ${money(x.forfeited)}` : ''}{x.notInLedger ? ` + ${money(x.notInLedger)} with no payment record (test data)` : ''}.</li>
-                <li>Bundle leads left across all providers: {x.bundleLeadsLeft}.</li>
-              </ul>); })()}
-          </details></div>}
-      </div>
-
-      <div className="card admin-panel">
-        <div className="seg">
-          <button className={tab === 'requests' ? 'on' : ''} onClick={() => setTab('requests')}>Requests <b>{requests.length}</b></button>
-          <button className={tab === 'providers' ? 'on' : ''} onClick={() => setTab('providers')}>Providers <b>{providers.length}</b></button>
-          {senior && <button className={tab === 'lines' ? 'on' : ''} onClick={() => setTab('lines')}>Service lines &amp; rates</button>}
-          {senior && <button className={tab === 'towns' ? 'on' : ''} onClick={() => setTab('towns')}>Towns</button>}
-          {isAdmin && <button className={tab === 'team' ? 'on' : ''} onClick={() => setTab('team')}>Team</button>}
-          {senior && <button className={tab === 'activity' ? 'on' : ''} onClick={() => setTab('activity')}>Activity</button>}
-          {senior && <button className={tab === 'settings' ? 'on' : ''} onClick={() => setTab('settings')}>Banner &amp; downloads</button>}
+      {view === 'more' && (
+        <div className="card admin-panel">
+          <h3>Account</h3>
+          <p className="muted">{me ? `${me.name} · ${me.email || ''} · ${ROLE_NAMES[me.role] || me.role}` : ''}</p>
+          <button className="btn btn-light" onClick={signOut}>Sign out</button>
+          {senior && <><h3 style={{ marginTop: 24 }}>Activity log</h3><ActivityTab token={token} /><h3 style={{ marginTop: 24 }}>Banner &amp; downloads</h3><SettingsTab token={token} isAdmin={isAdmin} /></>}
         </div>
+      )}
 
-        {(tab === 'requests' || tab === 'providers') && (
-          <>
-            <div className="toolbar">
-              <input className="search" placeholder="Search name, phone, area or job…" value={q} onChange={(e) => setQ(e.target.value)} />
-              <select value={cityFilter} onChange={(e) => setCityFilter(e.target.value)}><option value="">All towns</option>{meta.towns.map((t) => <option key={t._id}>{t.name}</option>)}</select>
-              <select value={catFilter} onChange={(e) => setCatFilter(e.target.value)}><option value="">All lines</option>{meta.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}><option value="">All statuses</option>{statuses.map((s) => <option key={s} value={s}>{s}</option>)}</select>
-              {tab === 'providers' && senior && <button className="btn btn-sm" onClick={() => setEditing(null)}>+ Add provider</button>}
-            </div>
-            <div className="result-bar"><span>{filtered.length} {filtered.length === 1 ? 'result' : 'results'}</span>{filtersOn && <button className="link-btn" onClick={clearFilters}>Clear filters</button>}</div>
-            {err && <p className="error">{err}</p>}
-            <div className="rows">
-              {filtered.map((r) => (tab === 'requests' ? <RequestRow key={r._id} r={r} /> : <ProviderRow key={r._id} p={r} />))}
-              {!filtered.length && <div className="empty-rows">{filtersOn ? 'Nothing matches these filters.' : 'Nothing here yet.'}</div>}
-            </div>
-          </>
-        )}
-        {tab === 'lines' && senior && <LinesTab token={token} reloadMeta={reloadMeta} canEdit={isAdmin} />}
-        {tab === 'towns' && senior && <TownsTab token={token} reloadMeta={reloadMeta} canEdit={isAdmin} />}
-        {tab === 'team' && isAdmin && <TeamTab token={token} me={me} />}
-        {tab === 'activity' && senior && <ActivityTab token={token} />}
-        {tab === 'settings' && senior && <SettingsTab token={token} isAdmin={isAdmin} />}
-      </div>
+      <nav className="bnav" aria-label="Dashboard sections">
+        {NAV.map(([k, ic, l]) => <button key={k} className={view === k ? 'on' : ''} onClick={() => setView(k)}><span className="ic">{ic}</span>{l}{k === 'attention' && attnCount > 0 && <i>{attnCount > 99 ? '99+' : attnCount}</i>}</button>)}
+      </nav>
 
       {provView && <ProviderModal provider={provView} meta={meta} token={token} onClose={() => { setProvView(null); load(); }} onChanged={(upd) => setProviders((ps) => ps.map((p) => (p._id === upd._id ? { ...p, ...upd } : p)))} />}
       {editing !== undefined && <ProviderEditor provider={editing} meta={meta} token={token} onClose={() => setEditing(undefined)} onSaved={() => load()} />}

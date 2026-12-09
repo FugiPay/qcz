@@ -101,7 +101,8 @@ export default function App() {
   const payResult = location.pathname.startsWith('/pay-result');
   const privacy = location.pathname === '/privacy' || page === 'privacy'; // works with or without the API
   const faq = page === 'faq';
-  const rate = page === 'rate'; // private rating link, works without the directory data
+  const ratePath = location.pathname.match(/^\/rate\/([A-Za-z0-9_-]+)/);
+  const rate = page === 'rate' || !!ratePath; // private rating link, works without the directory data
 
   useEffect(() => {
     api.meta().then((m) => (Array.isArray(m.towns) && m.billing?.bookingFee ? setMeta(m) : setErr('down'))).catch(() => setErr('down'));
@@ -135,7 +136,7 @@ export default function App() {
         {meta && payResult && !privacy && <PayResult meta={meta} />}
         {privacy && <Privacy />}
         {faq && !privacy && !payResult && <Faq meta={meta} />}
-        {rate && !privacy && !payResult && <Rate token={query.get('t') || ''} />}
+        {rate && !privacy && !payResult && <Rate token={ratePath?.[1] || query.get('t') || ''} />}
         {meta && !payResult && !privacy && page === 'home' && <Home meta={meta} go={go} />}
         {meta && !payResult && !privacy && page === 'browse' && <div className="container"><Browse key={hash} meta={meta} initialCategory={query.get('category') || ''} initialCity={query.get('city') || ''} go={go} /></div>}
         {meta && !payResult && !privacy && page === 'request' && (

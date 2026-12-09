@@ -16,7 +16,8 @@ export function startJobs() {
         await r.save();
         alertStaff('QCZ request UNMATCHED for 20+ minutes', `${r.service} in ${r.area}, ${r.city || ''}\n${r.fullName} · ${r.phone}\nMatch a provider in the dashboard now.`);
       }
-      await Request.deleteMany({ status: 'awaiting_payment', createdAt: { $lt: new Date(Date.now() - 864e5) } });
+      await Request.deleteMany({ status: 'awaiting_payment', payMethod: { $ne: 'ussd' }, createdAt: { $lt: new Date(Date.now() - 864e5) } });
+      await Request.deleteMany({ status: 'awaiting_payment', payMethod: 'ussd', createdAt: { $lt: new Date(Date.now() - 3 * 864e5) } }); // manual payers get 3 days
     } catch (e) { console.error('Job failed', e.message); }
   };
   setInterval(tick, 60 * 1000).unref();
