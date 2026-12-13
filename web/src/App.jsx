@@ -105,7 +105,7 @@ export default function App() {
   const rate = page === 'rate' || !!ratePath; // private rating link, works without the directory data
 
   useEffect(() => {
-    api.meta().then((m) => (Array.isArray(m.towns) && m.billing?.bookingFee ? setMeta(m) : setErr('down'))).catch(() => setErr('down'));
+    api.meta().then((m) => (Array.isArray(m.towns) && Number.isFinite(Number(m.billing?.bookingFee)) ? setMeta(m) : setErr('down'))).catch(() => setErr('down'));
     const onHash = () => { setOpen(false); setHash(location.hash.replace('#', '') || 'home'); window.scrollTo(0, 0); };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);

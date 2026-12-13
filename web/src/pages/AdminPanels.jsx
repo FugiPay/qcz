@@ -174,6 +174,7 @@ export function PaySettings({ token, isAdmin, onSaved }) {
   if (!s) return <p className="muted">{err || 'Loading…'}</p>;
   const net = (k, field, v) => setS({ ...s, ussd: { ...s.ussd, networks: { ...s.ussd.networks, [k]: { ...s.ussd.networks[k], [field]: v } } } });
   async function save() {
+    if (String(s.bookingFee).trim() === '') { setErr('Type the booking fee. Use 0 only if you want requests to be free.'); return; }
     try { setErr(''); const r = await api.saveSettings(token, { bookingFee: Number(s.bookingFee), ussd: s.ussd, gatewayFeePct: Number(s.gatewayFeePct) }); setS(r); setOk('Saved. The new fee shows on the public site within a minute.'); onSaved?.(); } catch (e) { setErr(e.message); setOk(''); }
   }
   const NAMES = { mtn: 'MTN', airtel: 'Airtel', zamtel: 'Zamtel' };
