@@ -664,7 +664,25 @@ router.get('/admin/export/:what', auth, async (req, res) => {
 
 // ---- service lines, sub-services, rates
 router.use('/admin/lines', auth, (req, res, next) => {
-  if (req.method !== 'GET') res.on('finish', () => res.statusCode < 400 && audit(req, 'Rates / service lines changed', req.method + ' ' + req.path, JSON.stringify(req.body || {})));
+  if (req.method !== 'GET') res.on('finish', async () => {
+    if (res.statusCode >= 400) return;
+    try {
+      const id = req.path.split('/')[1]; const b = req.body || {};
+      const line = validId(id) ? await ServiceLine.findById(id).select('name') : null;
+      const bits = [];
+      if (b.leadPrice !== undefined) bits.push(`lead price K${b.leadPrice}`);
+      if (b.walletMin !== undefined) bits.push(`minimum top-up K${b.walletMin}`);
+      if (b.unit) bits.push(`charged per ${b.unit}`);
+      if (Array.isArray(b.plans)) bits.push(`rollover plans (${b.plans.map((x) => `${x.name} K${x.price}`).join(', ')})`);
+      if (Array.isArray(b.quickTasks)) bits.push('quick-select tasks');
+      if (b.active !== undefined) bits.push(b.active ? 'shown to the public' : 'hidden from the public');
+      if (b.guide !== undefined) bits.push('price guide');
+      if (b.name && !req.path.includes('subservices')) bits.push(`name "${b.name}"`);
+      const sub = req.path.includes('subservices');
+      const action = req.method === 'DELETE' ? 'Deleted a service' : sub ? (req.method === 'POST' ? 'Added a sub-service' : 'Edited a sub-service') : req.method === 'POST' ? 'Added a service line' : 'Edited a service line';
+      await audit(req, action, line?.name || b.name || '', bits.length ? 'Changed: ' + bits.join('; ') : (sub && b.name ? b.name : ''));
+    } catch { /* logging must never break the request */ }
+  });
   next();
 });
 router.get('/admin/lines', auth, only(...SENIOR), async (_req, res) => res.json(await getLines(true)));

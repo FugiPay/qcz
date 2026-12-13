@@ -371,6 +371,25 @@ function TeamTab({ token, me }) {
 }
 
 // ---------- activity history
+// Older log entries stored the raw request; show them in plain words
+const rawLog = (r) => /^(POST|PATCH|PUT|DELETE) \//.test(r.target || '');
+const friendlyAction = (r) => (rawLog(r) ? (r.target.startsWith('POST') ? 'Added or edited a service' : r.target.startsWith('DELETE') ? 'Deleted a service' : 'Edited a service line or its prices') : r.action);
+const friendlyTarget = (r) => (r.target && !rawLog(r) ? ` · ${r.target}` : '');
+function friendlyDetail(r) {
+  if (!r.detail) return '';
+  if (!rawLog(r)) return r.detail.length > 200 ? r.detail.slice(0, 200) + '…' : r.detail;
+  try {
+    const b = JSON.parse(r.detail); const bits = [];
+    if (b.leadPrice !== undefined) bits.push(`lead price K${b.leadPrice}`);
+    if (b.walletMin !== undefined) bits.push(`minimum top-up K${b.walletMin}`);
+    if (Array.isArray(b.plans)) bits.push('rollover plans');
+    if (Array.isArray(b.quickTasks)) bits.push('quick-select tasks');
+    if (b.active !== undefined) bits.push(b.active ? 'shown to the public' : 'hidden from the public');
+    if (b.guide !== undefined) bits.push('price guide');
+    if (b.name) bits.push(`name "${b.name}"`);
+    return bits.length ? 'Changed: ' + bits.join('; ') : '';
+  } catch { return ''; }
+}
 function ActivityTab({ token }) {
   const [rows, setRows] = useState([]); const [staff, setStaff] = useState([]); const [who, setWho] = useState(''); const [err, setErr] = useState('');
   useEffect(() => { api.staff(token).then(setStaff).catch(() => {}); }, [token]);
@@ -379,7 +398,7 @@ function ActivityTab({ token }) {
     <div className="card">
       <div className="toolbar"><select value={who} onChange={(e) => setWho(e.target.value)}><option value="">Everyone</option>{staff.map((s) => <option key={s._id} value={s._id}>{s.name}</option>)}</select></div>
       {err && <p className="error">{err}</p>}
-      <ul className="ledger">{rows.map((r) => <li key={r._id}><span>{when(r.at)}</span><span><b>{r.staffName}</b> · {r.action}{r.target ? ` · ${r.target}` : ''}{r.detail ? ` (${r.detail.length > 140 ? r.detail.slice(0, 140) + '…' : r.detail})` : ''}</span></li>)}</ul>
+      <ul className="ledger">{rows.map((r) => <li key={r._id}><span>{when(r.at)}</span><span><b>{r.staffName}</b> · {friendlyAction(r)}{friendlyTarget(r)}{friendlyDetail(r) ? ` · ${friendlyDetail(r)}` : ''}</span></li>)}</ul>
       {!rows.length && !err && <p className="muted">No activity yet.</p>}
     </div>
   );
