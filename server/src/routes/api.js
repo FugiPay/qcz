@@ -16,6 +16,7 @@ import Approval from '../models/Approval.js';
 import { BILLING, STATUSES, PROVIDER_STATUSES, MOMO_NETWORKS, KYC_SLOTS, TOWN_STATUSES, SLA_MINUTES } from '../meta.js';
 import { TERMS } from '../terms.js';
 import Staff, { STAFF_ROLES } from '../models/Staff.js';
+import Shift from '../models/Shift.js';
 import AuditLog from '../models/AuditLog.js';
 import Setting from '../models/Setting.js';
 import BannedNrc from '../models/BannedNrc.js';
@@ -25,7 +26,7 @@ import { getLines, getTowns, townNames, publicLine, leadCost, walletMinFor, find
 import { chargeLead, refundLead, adjustWallet, canAfford, isAvailable } from '../services/billing.js';
 import { startBookingPayment, startTopupPayment, startPlanPayment, settle, paymentsReady } from '../services/payments.js';
 import { announceRequest, alertsConfigured } from '../services/notify.js';
-import { getBookingFee, getUssd, ussdEnabled, NETWORKS } from '../services/config.js';
+import { getBookingFee, getUssd, ussdEnabled, NETWORKS, getContact, getGatewayPayer } from '../services/config.js';
 import opsRouter from './ops.js';
 import { reqCode, provCode } from '../services/codes.js';
 
@@ -54,11 +55,12 @@ const populateRequest = (q) => q.populate('requestedProvider matchedProvider', '
 
 // ---------------------------------------------------------------- public: settings, terms
 router.get('/meta', async (_req, res) => {
-  const [lines, towns, fee, ussd] = await Promise.all([getLines(), getTowns(), getBookingFee(), getUssd()]);
+  const [lines, towns, fee, ussd, contact, payer] = await Promise.all([getLines(), getTowns(), getBookingFee(), getUssd(), getContact(), getGatewayPayer()]);
   res.json({
     categories: lines.map(publicLine), towns, statuses: STATUSES.filter((s) => s !== 'awaiting_payment'), providerStatuses: PROVIDER_STATUSES,
     momoNetworks: MOMO_NETWORKS, billing: { ...BILLING, bookingFee: fee }, slaMinutes: SLA_MINUTES,
     ussd: ussdEnabled(ussd) ? { note: ussd.note, networks: NETWORKS.filter((n) => ussd.networks[n.key].number).map((n) => ({ key: n.key, name: n.name, number: ussd.networks[n.key].number, accountName: ussd.networks[n.key].name, steps: ussd.networks[n.key].steps })) } : null,
+    contact: { phones: contact.phones, email: contact.email, momo: contact.momo }, gatewayFeePaidBy: payer,
     paymentsReady: paymentsReady(), alertsConfigured: alertsConfigured(), banner: await getBanner(),
   });
 });
@@ -196,13 +198,13 @@ router.post('/rate/:token', verifyLimiter, async (req, res) => {
 });
 
 // ---------------------------------------------------------------- public: provider joins (KYC)
-const MAX_IMG = 1.5e6;
+const MAX_IMG = 2.5e6;
 const MAX_WORK_PHOTOS = 4;
 function parseImage(dataUrl) {
-  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(typeof dataUrl === 'string' ? dataUrl : '');
+  const m = /^data:((?:image\/(?:jpeg|png|webp|gif|heic|heif))|application\/pdf);base64,([A-Za-z0-9+/=]+)$/.exec(typeof dataUrl === 'string' ? dataUrl : '');
   if (!m) return null;
   const data = Buffer.from(m[2], 'base64');
-  return data.length >= 500 && data.length <= MAX_IMG ? { contentType: m[1], data } : null;
+  return data.length >= 50 && data.length <= MAX_IMG ? { contentType: m[1], data } : null;
 }
 
 async function checkProvider(b, { admin = false } = {}) {
@@ -308,7 +310,8 @@ router.post('/pay/wallet', payLimiter, async (req, res) => {
 router.get('/pay/verify', verifyLimiter, async (req, res) => {
   const { tx_ref: txRef, transaction_id: flwId, status } = req.query;
   if (!txRef) return res.status(400).json({ error: 'Missing reference' });
-  const tx = flwId && status !== 'cancelled' ? await settle(String(txRef), String(flwId)) : await Transaction.findOne({ txRef: String(txRef) });
+  // Settle even if the redirect carried no transaction id (we then look the payment up by our own reference)
+  const tx = status !== 'cancelled' ? await settle(String(txRef), flwId ? String(flwId) : '') : await Transaction.findOne({ txRef: String(txRef) });
   if (!tx) return res.status(404).json({ error: 'Unknown payment reference' });
   res.json({ status: status === 'cancelled' && tx.status === 'pending' ? 'cancelled' : tx.status, purpose: tx.purpose, amount: tx.amount, planName: tx.planName });
 });
@@ -334,12 +337,21 @@ router.post('/admin/login', loginLimiter, async (req, res) => {
     const s = await Staff.findOne({ email: String(email).toLowerCase().trim() }).select('+hash +salt');
     if (!s || !s.active || !(await checkPassword(s, String(password || '')))) return res.status(401).json({ error: 'Wrong email or password' });
     s.lastLoginAt = new Date(); await s.save();
-    return res.json({ token: jwt.sign({ id: s._id }, process.env.JWT_SECRET, { expiresIn: '12h' }), staff: { name: s.name, role: s.role } });
+    const shift = await Shift.create({ staff: s._id, name: s.name, role: s.role });
+    return res.json({ token: jwt.sign({ id: s._id, sid: String(shift._id) }, process.env.JWT_SECRET, { expiresIn: '12h' }), staff: { name: s.name, role: s.role } });
   }
   // Old shared password: only works until the first staff login exists
-  if (!(await Staff.estimatedDocumentCount()) && process.env.ADMIN_PASSWORD && password === process.env.ADMIN_PASSWORD)
-    return res.json({ token: jwt.sign({ legacy: true }, process.env.JWT_SECRET, { expiresIn: '12h' }), staff: { name: 'Admin', role: 'admin' } });
+  if (!(await Staff.estimatedDocumentCount()) && process.env.ADMIN_PASSWORD && password === process.env.ADMIN_PASSWORD) {
+    const shift = await Shift.create({ name: 'Admin', role: 'admin' });
+    return res.json({ token: jwt.sign({ legacy: true, sid: String(shift._id) }, process.env.JWT_SECRET, { expiresIn: '12h' }), staff: { name: 'Admin', role: 'admin' } });
+  }
   res.status(401).json({ error: 'Wrong email or password' });
+});
+// Sign-out is recorded so the Activity log shows exact shift times
+router.post('/admin/logout', auth, async (req, res) => {
+  const filter = req.staff.sid && mongoose.isValidObjectId(req.staff.sid) ? { _id: req.staff.sid } : { staff: req.staff.id, logoutAt: { $exists: false } };
+  await Shift.findOneAndUpdate({ ...filter, logoutAt: { $exists: false } }, { logoutAt: new Date(), endedBy: 'logout' }, { sort: { loginAt: -1 } });
+  res.json({ ok: true });
 });
 router.get('/admin/me', auth, (req, res) => res.json({ name: req.staff.name, role: req.staff.role }));
 

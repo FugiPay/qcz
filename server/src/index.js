@@ -13,7 +13,10 @@ if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET is required');
 
 const app = express();
 let ready = false;
-app.use(cors({ origin: (process.env.CLIENT_ORIGIN || '*').split(',') }));
+const ORIGINS = (process.env.CLIENT_ORIGIN || '*').split(',').map((x) => x.trim().replace(/\/$/, '')).filter(Boolean);
+// Firebase preview channels (qczambia--something.web.app) are the same app, so they may call the API too
+const previewOk = (o) => /^https:\/\/qczambia(--[a-z0-9-]+)?\.(web\.app|firebaseapp\.com)$/.test(o || '');
+app.use(cors({ origin: (origin, cb) => cb(null, !origin || ORIGINS.includes('*') || ORIGINS.includes(origin) || previewOk(origin)) }));
 // Provider sign-up and admin provider forms carry ID photos, so they accept bigger bodies (rate limited first)
 app.post('/api/providers', rateLimit({ windowMs: 60 * 60 * 1000, limit: 20 }), express.json({ limit: '28mb' }));
 app.use('/api/admin/providers', express.json({ limit: '28mb' }));

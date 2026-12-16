@@ -16,6 +16,12 @@ export async function ensureDefaults() {
     await FaqItem.insertMany(DEFAULT_FAQ.map((f, i) => ({ ...f, order: i + 1 })));
     console.log('Loaded default FAQ');
   }
+  // Refund wording update (7-day claim window, 24-hour USSD refunds): only touches answers still carrying the old default sentence
+  const oldRefund = 'OR you may ask for a Mobile Money cash refund within 7 days.';
+  for (const f of await FaqItem.find({ a: { $regex: 'cash refund within 7 days\\.' } })) {
+    f.a = f.a.replace(oldRefund, 'OR you may ask for a Mobile Money cash refund within a 7-day claim window.\nVerified manual or USSD refunds are paid within 24 hours; online Flutterwave payments are reversed to your original payment method, which can take up to 7 days.');
+    await f.save();
+  }
   if ((await Town.countDocuments()) === 0) {
     await Town.insertMany(DEFAULT_TOWNS);
     console.log('Loaded default towns');

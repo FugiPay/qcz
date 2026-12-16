@@ -88,3 +88,39 @@ Staff log in at `https://qczambia.web.app/#admin` with **email and password**. I
 - **Ratings**: staff mark a matched job Completed, then send the rating link (`/rate/<token>`). 1-2 star ratings appear in Attention until marked followed up.
 - **Flutterwave K5.15**: the extra fee comes from the Flutterwave dashboard setting for who pays transaction fees (Settings > Business/Payments). Confirm with Flutterwave support. The code accepts any amount >= the expected one.
 - Photo attach fix: camera photos with an empty file type are now decoded by content; the join form keeps typed answers in the tab if the browser reloads after the camera.
+
+## Mobile update 19
+- New Wallet tab (`mobile/WalletScreen.js`): provider phone lookup, top-up and bundles via Flutterwave link, USSD steps (shared `UssdSteps` in `ui.js`).
+- Home text uses the live booking fee (and says "free" at K0); app no longer treats K0 as an outage.
+- `api.js`: `walletLookup`, `walletPay`, error `code`/`status`.
+- Join screen's "Top up" button now opens the Wallet tab instead of the website.
+
+## Mobile update 20: redesign
+- New design system (`theme.js`, `ui.js`): rounded cards, bottom-sheet pickers, step bars, large touch targets.
+- Bottom tab bar (Home, Browse, Request button, Wallet, More). Request, Join and FAQs open as full-screen flows.
+- `RequestFlow.js`: 4 steps (Service, Details, You, Review & pay). `JoinFlow.js`: 5 steps. Both jump back to the step with a server error.
+- In-app FAQs from `GET /faq`. Booking fee read from `meta.billing.bookingFee` everywhere (0 = free).
+- Removed: `ClientScreen.js`, `ProviderScreen.js` (replaced). `@react-native-picker/picker` is no longer used.
+- New dependency: `react-native-safe-area-context` (`npx expo install react-native-safe-area-context @expo/vector-icons`).
+
+## Update 19: client brief (payments, admin controls, Money math, homepage)
+**Deploy:** push the server to GitHub (Render redeploys), then `cd web && npm run build && firebase deploy --only hosting`. This update also contains the update 18d fix for the K0 "can't reach server" bug.
+
+**Flutterwave / Render checklist (one time)**
+1. Render env `WEB_URL` must be `https://qczambia.web.app` (not a preview channel). `CLIENT_ORIGIN` may stay as is; Firebase preview channels of qczambia are now allowed too.
+2. Flutterwave dashboard > Settings > Fees: set the customer to pay the transaction fee (this is what makes the checkout add the fee for the client). Then in QCZ > Manage > Payment settings keep "Client pays".
+3. Optional but recommended: Flutterwave > Settings > Webhooks: URL `https://qcz-api.onrender.com/api/pay/webhook`, a secret hash, and the same value in Render as `FLW_SECRET_HASH`.
+4. Even without the webhook, the server now checks Flutterwave about every pending payment each minute, so a payment is always picked up. Staff can also press "Re-check pending payments" on the Money screen.
+
+**What changed**
+- FIX-01: payments are settled by the redirect, the webhook, a one-minute background check (by our own reference) and a staff button. Real Flutterwave fees are recorded per payment.
+- FIX-02: gateway fee payer setting (client by default); checkout, wallet and Terms say so. The Money math treats client-paid fees as pass-through.
+- FIX-04: uploads accept any photo, HEIC, or PDF up to 2.4 MB (originals sent when the browser cannot shrink them); the camera is no longer forced.
+- FIX-05: Money > "Reset Money to zero" (Top-Level Admin, type RESET). Counts from that moment on; nothing is deleted. Optional tick also zeroes provider wallets, bundles and client credits (test data).
+- FIX-06 / ADD-02: dedicated MoMo number (+260575570770) is the default for MTN, Airtel and Zamtel, so USSD is always offered next to Online checkout on bookings and on wallet top-ups and every bundle.
+- FIX-07: CSV downloads fixed (link attached to the page, file kept alive until saved) and report errors.
+- ADD-01: Manage > Payment settings: contact numbers (add, edit, remove, calls/WhatsApp), official email, MoMo number. They show in the site footer and the apps.
+- ADD-03: Activity > "Staff shifts": each staff member's sign-in and sign-out times and duration.
+- ADD-04 / REV-01 / REV-02: Money cards and the 3-step math follow one period selector; the two amber cards are labelled "Live all-time balance".
+- REV-03: Terms and the default Q&A now state the 7-day claim window, 24-hour manual/USSD refunds and up to 7 days for online reversals.
+- Homepage: tagline, Select Town, side-by-side Request / Browse buttons, six-card services grid, booking-fee banner. Also fixes `button.btn` specificity that made every accent/ghost button teal.

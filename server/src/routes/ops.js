@@ -7,11 +7,14 @@ import ClientCredit from '../models/ClientCredit.js';
 import FaqItem from '../models/FaqItem.js';
 import Approval from '../models/Approval.js';
 import TreasuryEntry from '../models/TreasuryEntry.js';
+import Shift from '../models/Shift.js';
+import Transaction from '../models/Transaction.js';
 import { auth, only, SENIOR } from '../services/authz.js';
 import { audit } from '../services/staff.js';
 import { adjustWallet } from '../services/billing.js';
 import { announceRequest } from '../services/notify.js';
-import { getBookingFee, getUssd, writeSetting, getGatewayPct, NETWORKS, DEFAULT_USSD } from '../services/config.js';
+import { getBookingFee, getUssdRaw, writeSetting, getGatewayPct, getContact, getGatewayPayer, getMoneyBaseline, NETWORKS, DEFAULT_USSD } from '../services/config.js';
+import { reconcilePending } from '../services/payments.js';
 import { reqCode, provCode } from '../services/codes.js';
 import { isOverdue } from '../hours.js';
 import { SLA_MINUTES, BILLING } from '../meta.js';
@@ -41,7 +44,15 @@ function range(period, date) {
   }
   return { from: null, to: null, label: 'All time' };
 }
-const within = (r, field = 'createdAt') => (r.from ? { [field]: { $gte: r.from, $lt: r.to } } : {});
+// "Reset Money to zero" sets a baseline: nothing before it is counted in Money, Ledger or Treasury (nothing is deleted)
+const withinPlain = (r, field = 'createdAt') => (r.from ? { [field]: { $gte: r.from, $lt: r.to } } : {});
+let BASE = null;
+router.use(async (_req, _res, next) => { try { BASE = await getMoneyBaseline(); } catch { BASE = null; } next(); });
+const within = (r, field = 'createdAt') => {
+  const from = r.from ? (BASE && BASE > r.from ? BASE : r.from) : BASE;
+  if (!from) return {};
+  return { [field]: r.to ? { $gte: from, $lt: r.to } : { $gte: from } };
+};
 
 // ---------- public FAQ
 router.get('/faq', async (_req, res) => {
@@ -77,7 +88,8 @@ router.delete('/admin/faq/:id', auth, only('admin'), async (req, res) => {
 });
 
 // ---------- settings: booking fee, manual USSD details, gateway fee estimate
-router.get('/admin/settings', auth, only(...SENIOR), async (_req, res) => res.json({ bookingFee: await getBookingFee(), ussd: await getUssd(), gatewayFeePct: await getGatewayPct() }));
+const settingsOut = async () => ({ bookingFee: await getBookingFee(), ussd: await getUssdRaw(), gatewayFeePct: await getGatewayPct(), gatewayPayer: await getGatewayPayer(), contact: await getContact(), moneyBaseline: await getMoneyBaseline() });
+router.get('/admin/settings', auth, only(...SENIOR), async (_req, res) => res.json(await settingsOut()));
 router.put('/admin/settings', auth, only('admin'), async (req, res) => {
   const b = req.body || {};
   if (b.bookingFee !== undefined) {
@@ -87,7 +99,7 @@ router.put('/admin/settings', auth, only('admin'), async (req, res) => {
     await audit(req, 'Changed booking fee', '', `now ${K(fee)}`);
   }
   if (b.ussd) {
-    const cur = await getUssd();
+    const cur = await getUssdRaw();
     const next = { note: str(b.ussd.note, 400) || DEFAULT_USSD.note, networks: {} };
     for (const n of NETWORKS) {
       const x = b.ussd.networks?.[n.key] || {};
@@ -101,7 +113,58 @@ router.put('/admin/settings', auth, only('admin'), async (req, res) => {
     if (!Number.isFinite(p) || p < 0 || p > 20) return res.status(400).json({ error: 'Gateway fee must be from 0% to 20%' });
     await writeSetting('gatewayFeePct', p);
   }
-  res.json({ bookingFee: await getBookingFee(), ussd: await getUssd(), gatewayFeePct: await getGatewayPct() });
+  if (b.gatewayPayer === 'client' || b.gatewayPayer === 'qcz') {
+    await writeSetting('gatewayPayer', b.gatewayPayer);
+    await audit(req, 'Changed who pays the gateway fee', '', b.gatewayPayer === 'client' ? 'client' : 'QCZ');
+  }
+  if (b.contact) {
+    const c = b.contact;
+    const phones = (Array.isArray(c.phones) ? c.phones : []).slice(0, 10).map((x, i) => ({
+      id: str(x.id, 20) || `p${Date.now().toString(36)}${i}`, label: str(x.label, 40), number: str(x.number, 30).replace(/[^\d+ ]/g, ''), call: x.call !== false, whatsapp: x.whatsapp !== false,
+    })).filter((x) => x.number.replace(/\D/g, '').length >= 9);
+    const email = str(c.email, 120).toLowerCase();
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'That email address does not look right.' });
+    const momoNumber = str(c.momo?.number, 30).replace(/[^\d+ ]/g, '');
+    if (momoNumber && momoNumber.replace(/\D/g, '').length < 9) return res.status(400).json({ error: 'That MoMo number does not look right. Use the full number, e.g. +260575570770.' });
+    await writeSetting('contact', { phones, email, momo: { number: momoNumber, name: str(c.momo?.name, 60) } });
+    await audit(req, 'Changed contact and MoMo details', '', `${phones.length} number(s), email ${email || 'none'}, MoMo ${momoNumber}`);
+  }
+  res.json(await settingsOut());
+});
+
+// Re-check every payment still pending with Flutterwave now (also runs by itself every minute)
+router.post('/admin/payments/recheck', auth, only(...SENIOR), async (req, res) => {
+  const r = await reconcilePending({ limit: 50, minAgeMs: 0 });
+  const stuck = await Transaction.countDocuments({ status: 'pending', createdAt: { $gt: new Date(Date.now() - 3 * 864e5) } });
+  await audit(req, 'Re-checked pending payments', '', `${r.completed} completed, ${stuck} still waiting`);
+  res.json({ ...r, stillPending: stuck, message: r.completed ? `${r.completed} payment(s) were confirmed and added.` : stuck ? `${stuck} payment(s) are still waiting for the customer to finish paying.` : 'No pending payments.' });
+});
+
+// Reset Money to zero (Top-Level Admin). Starts counting afresh from now. Optionally also clears test wallets and credits.
+router.post('/admin/money/reset', auth, only('admin'), async (req, res) => {
+  if (String(req.body?.confirm || '').trim().toUpperCase() !== 'RESET') return res.status(400).json({ error: 'Type RESET to confirm.' });
+  let wallets = 0; let credits = 0;
+  if (req.body?.clearBalances === true) {
+    const provs = await Provider.find({ $or: [{ walletBalance: { $ne: 0 } }, { bundleLeads: { $ne: 0 } }] }).select('_id');
+    for (const p of provs) { wallets++; await Provider.updateOne({ _id: p._id }, { walletBalance: 0, bundleLeads: 0 }); }
+    credits = (await ClientCredit.updateMany({ balance: { $ne: 0 } }, { balance: 0 })).modifiedCount || 0;
+  }
+  await writeSetting('moneyBaseline', new Date().toISOString());
+  await audit(req, 'Reset Money to zero', '', `from now on${req.body?.clearBalances ? `; cleared ${wallets} provider wallet(s) and ${credits} client credit(s)` : '; wallets and credits kept'}`);
+  res.json({ ok: true, wallets, credits, message: 'Money has been reset to zero. New activity is counted from now.' });
+});
+
+// ---------- staff shifts (login / logout tracker)
+router.get('/admin/shifts', auth, only(...SENIOR), async (req, res) => {
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(req.query.date || '') ? req.query.date : null;
+  const find = date ? { loginAt: { $gte: dayStart(date), $lt: new Date(+dayStart(date) + 864e5) } } : {};
+  const list = await Shift.find(find).sort('-loginAt').limit(300).lean();
+  const now = Date.now();
+  res.json(list.map((x) => {
+    const expiredAt = new Date(+x.loginAt + 12 * 36e5);
+    const ended = x.logoutAt || (expiredAt.getTime() < now ? expiredAt : null);
+    return { id: x._id, name: x.name, role: x.role, loginAt: x.loginAt, logoutAt: ended, how: x.logoutAt ? 'Signed out' : ended ? 'Session expired (no sign-out)' : 'Still signed in', minutes: Math.round(((ended ? +ended : now) - +x.loginAt) / 60000) };
+  }));
 });
 
 // ---------- completing a job and following up low ratings
@@ -226,8 +289,8 @@ router.get('/admin/attention', auth, async (req, res) => {
 router.get('/admin/performance', auth, async (req, res) => {
   const r = range(req.query.period, req.query.date);
   const [completed, top] = await Promise.all([
-    Request.countDocuments({ status: 'closed', matchedProvider: { $ne: null }, ...within(r, 'completedAt') }),
-    Request.aggregate([{ $match: { status: { $ne: 'awaiting_payment' }, ...within(r) } }, { $group: { _id: '$category', n: { $sum: 1 } } }, { $sort: { n: -1 } }, { $limit: 1 }]),
+    Request.countDocuments({ status: 'closed', matchedProvider: { $ne: null }, ...withinPlain(r, 'completedAt') }),
+    Request.aggregate([{ $match: { status: { $ne: 'awaiting_payment' }, ...withinPlain(r) } }, { $group: { _id: '$category', n: { $sum: 1 } } }, { $sort: { n: -1 } }, { $limit: 1 }]),
   ]);
   const out = { label: r.label, completed, topService: top[0]?._id || null, topCount: top[0]?.n || 0 };
   if (SENIOR.includes(req.staff.role)) {
@@ -239,14 +302,31 @@ router.get('/admin/performance', auth, async (req, res) => {
 
 // ---------- Money & Ledger
 async function periodMoney(r) {
-  const rows = await Payment.aggregate([{ $match: within(r) }, { $group: { _id: { k: '$kind', m: '$method' }, amount: { $sum: '$amount' }, n: { $sum: 1 } } }]);
+  const [rows, fees, pct] = await Promise.all([
+    Payment.aggregate([{ $match: within(r) }, { $group: { _id: { k: '$kind', m: '$method' }, amount: { $sum: '$amount' }, n: { $sum: 1 } } }]),
+    Payment.aggregate([{ $match: { ...within(r), method: 'flutterwave', kind: { $in: ['booking', 'topup', 'plan'] } } }, { $group: { _id: '$feePaidBy', fee: { $sum: '$gatewayFee' }, gross: { $sum: '$amount' } } }]),
+    getGatewayPct(),
+  ]);
   const sum = (k, m) => rows.filter((x) => x._id.k === k && (!m || x._id.m === m)).reduce((s, x) => s + x.amount, 0);
   const bookingGross = sum('booking');
   const bookingFeesEarned = bookingGross - sum('credit_issued') + sum('credit_used') - sum('cash_refund');
   const leadFeesEarned = sum('lead') - sum('refund');
-  const topups = sum('topup') + sum('plan');
+  const topupOnly = sum('topup'); const bundles = sum('plan');
   const onlineIn = ['booking', 'topup', 'plan'].reduce((s, k) => s + sum(k, 'flutterwave'), 0);
-  return { bookingGross, bookingFeesEarned, leadFeesEarned, topups, onlineIn, cashRefunds: sum('cash_refund'), creditsIssued: sum('credit_issued'), count: rows.reduce((s, x) => s + x.n, 0) };
+  // Gateway fees: the real figure where we recorded it; an estimate (percent) for older online payments with no record
+  const f = (who) => fees.find((x) => x._id === who) || { fee: 0, gross: 0 };
+  const unrecorded = fees.filter((x) => !x._id).reduce((n, x) => n + x.gross, 0);
+  const gatewayFeesQcz = Math.round((f('qcz').fee + (unrecorded * pct) / 100) * 100) / 100; // fees QCZ itself had to carry
+  const gatewayFeesClients = Math.round(f('client').fee * 100) / 100; // paid by clients on top, passes straight through
+  return { bookingGross, bookingFeesEarned, leadFeesEarned, topups: topupOnly + bundles, topupOnly, bundles, onlineIn, cashRefunds: sum('cash_refund'), creditsIssued: sum('credit_issued'), creditsUsed: sum('credit_used'), gatewayFees: gatewayFeesQcz, gatewayFeesClients, count: rows.reduce((n, x) => n + x.n, 0) };
+}
+// The 3-step "Show math" for one period. Everything comes from the same period, so the steps always add up.
+function flowOf(m) {
+  const r2 = (n) => Math.round(n * 100) / 100;
+  const cashIn = { bookingFees: m.bookingGross, topups: m.topupOnly, bundles: m.bundles }; cashIn.total = r2(cashIn.bookingFees + cashIn.topups + cashIn.bundles);
+  const out = { providerFloat: r2(m.topups - m.leadFeesEarned), clientCredits: r2(m.creditsIssued - m.creditsUsed), cashRefunds: m.cashRefunds, gatewayFees: m.gatewayFees }; out.total = r2(out.providerFloat + out.clientCredits + out.cashRefunds + out.gatewayFees);
+  const net = { bookingFees: r2(m.bookingFeesEarned), leadAndBundle: r2(m.leadFeesEarned), gatewayFees: m.gatewayFees }; net.total = r2(net.bookingFees + net.leadAndBundle - net.gatewayFees);
+  return { cashIn, out, net, gatewayFeesPaidByClients: m.gatewayFeesClients };
 }
 async function balances() {
   const [held, credits] = await Promise.all([
@@ -262,16 +342,16 @@ router.get('/admin/money', auth, only(...SENIOR), async (req, res) => {
   const label = { booking: 'Booking fee', topup: 'Provider top-up', plan: 'Bundle bought', lead: 'Lead fee (wallet)', refund: 'Lead refunded', adjustment: 'Wallet adjustment', forfeit: 'Wallet forfeited', credit_issued: 'K5 credit issued', credit_used: 'K5 credit used', cash_refund: 'Cash refund' };
   const sign = { booking: 1, topup: 1, plan: 1, credit_used: 0, cash_refund: -1, credit_issued: 0 };
   res.json({
-    period: r.label, ...m, ...bal,
+    period: r.label, ...m, ...bal, flow: flowOf(m), gatewayPayer: await getGatewayPayer(), since: BASE,
     transactions: tx.map((t) => ({ id: t._id, at: t.createdAt, kind: t.kind, label: label[t.kind] || t.kind, amount: t.amount, direction: sign[t.kind] ?? (t.walletDelta >= 0 ? 1 : -1), method: t.method, who: t.provider ? (t.provider.businessName || t.provider.fullName) : t.request ? t.request.fullName : '', detail: t.note || t.request?.service || '' })),
   });
 });
 
 // ---------- Treasury & Escrow (admins and the manager only)
 async function treasuryNumbers() {
-  const [all, bal, pct, sweeps] = await Promise.all([periodMoney({}), balances(), getGatewayPct(), TreasuryEntry.aggregate([{ $match: { kind: 'sweep' } }, { $group: { _id: null, t: { $sum: '$amount' } } }])]);
+  const [all, bal, pct, sweeps] = await Promise.all([periodMoney({}), balances(), getGatewayPct(), TreasuryEntry.aggregate([{ $match: { kind: 'sweep', ...(BASE ? { createdAt: { $gte: BASE } } : {}) } }, { $group: { _id: null, t: { $sum: '$amount' } } }])]);
   const cashIn = all.topups + all.bookingGross;
-  const gatewayFees = Math.round(all.onlineIn * pct) / 100;
+  const gatewayFees = all.gatewayFees;
   const swept = sweeps[0]?.t || 0;
   const expectedCash = Math.round((cashIn - gatewayFees - all.cashRefunds - swept) * 100) / 100;
   const locked = bal.walletsHeld + bal.creditsOwed;
@@ -280,9 +360,9 @@ async function treasuryNumbers() {
 router.get('/admin/treasury', auth, only(...SENIOR), async (req, res) => {
   const t = await treasuryNumbers();
   const day = range('day', req.query.date); const mon = range('month', req.query.date);
-  const [d, m, last, recent] = await Promise.all([periodMoney(day), periodMoney(mon), TreasuryEntry.findOne({ kind: 'reconcile' }).sort('-createdAt').lean(), TreasuryEntry.find().sort('-createdAt').limit(15).lean()]);
+  const [d, m, last, recent] = await Promise.all([periodMoney(day), periodMoney(mon), TreasuryEntry.findOne({ kind: 'reconcile', ...(BASE ? { createdAt: { $gte: BASE } } : {}) }).sort('-createdAt').lean(), TreasuryEntry.find(BASE ? { createdAt: { $gte: BASE } } : {}).sort('-createdAt').limit(15).lean()]);
   const earned = (x) => x.bookingFeesEarned + x.leadFeesEarned;
-  const fee = (x) => Math.round(x.onlineIn * t.pct) / 100;
+  const fee = (x) => x.gatewayFees;
   res.json({
     gatewayFeePct: t.pct,
     day: { label: day.label, gross: earned(d), gatewayFees: fee(d), net: Math.round((earned(d) - fee(d)) * 100) / 100, bookingFees: d.bookingFeesEarned, leadFees: d.leadFeesEarned, topups: d.topups },

@@ -35,12 +35,12 @@ export async function refundLead(request) {
 }
 
 // Staff or payment: add to a wallet. Positive or negative.
-export async function adjustWallet(providerId, { money = 0, leads = 0, kind = 'adjustment', note, amount = 0, plan, txRef, method = 'manual' }) {
+export async function adjustWallet(providerId, { money = 0, leads = 0, kind = 'adjustment', note, amount = 0, plan, txRef, method = 'manual', gatewayFee = 0, feePaidBy = '' }) {
   const filter = { _id: providerId };
   if (money < 0) filter.walletBalance = { $gte: -money };
   if (leads < 0) filter.bundleLeads = { $gte: -leads };
   const upd = await Provider.findOneAndUpdate(filter, { $inc: { walletBalance: money, bundleLeads: leads } }, { new: true });
   if (!upd) throw httpError(400, 'That would take the wallet below zero');
-  await Payment.create({ kind, amount, walletDelta: money, leadsDelta: leads, provider: providerId, plan, txRef, method, note });
+  await Payment.create({ kind, amount, walletDelta: money, leadsDelta: leads, provider: providerId, plan, txRef, method, gatewayFee, feePaidBy, note });
   return upd;
 }

@@ -12,6 +12,8 @@ const schema = new mongoose.Schema(
     plan: String,
     txRef: { type: String, index: true },
     method: { type: String, enum: ['manual', 'flutterwave', 'ussd'], default: 'manual' },
+    gatewayFee: { type: Number, default: 0 }, // Flutterwave charge on this payment (online payments only)
+    feePaidBy: { type: String, enum: ['client', 'qcz', ''], default: '' },
     note: { type: String, maxlength: 300 },
   },
   { timestamps: true }

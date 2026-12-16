@@ -24,3 +24,10 @@ export const createPaymentLink = async (payload) => (await call('/payments', { m
 
 // Always verify with Flutterwave before giving value. `id` is the numeric transaction id.
 export const verifyTransaction = (id) => call(`/transactions/${encodeURIComponent(id)}/verify`);
+
+// Look a payment up by OUR reference (used when the customer closed the page or the redirect lost the transaction id).
+// Returns the successful/failed transaction, or null when Flutterwave has no completed charge for it yet.
+export async function verifyByReference(txRef) {
+  try { return await call(`/transactions/verify_by_reference?tx_ref=${encodeURIComponent(txRef)}`); }
+  catch (e) { if (e.status === 502) return null; throw e; }
+}

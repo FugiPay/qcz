@@ -8,7 +8,7 @@ async function req(path, opts = {}) {
   let res;
   try { res = await fetch(API_URL + path, { ...opts, headers: { 'Content-Type': 'application/json' } }); } catch { throw Object.assign(new Error('Cannot reach the server.'), { down: true }); }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.error || 'Request failed'), { errors: data.errors, down: [502, 503, 504].includes(res.status) });
+  if (!res.ok) throw Object.assign(new Error(data.error || 'Request failed'), { errors: data.errors, code: data.code, status: res.status, down: [502, 503, 504].includes(res.status) });
   return data;
 }
 
@@ -16,9 +16,12 @@ export const money = (n) => `K${Number(n || 0).toLocaleString()}`;
 
 export const api = {
   meta: () => req('/meta'),
+  faq: () => req('/faq'),
   terms: () => req('/terms'),
   providers: (params = {}) => req('/providers?' + new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString()),
   createRequest: (b) => req('/requests', { method: 'POST', body: JSON.stringify(b) }),
   requestStatus: (id) => req(`/requests/${id}/status`),
+  walletLookup: (phone) => req('/pay/wallet/lookup', { method: 'POST', body: JSON.stringify({ phone }) }),
+  walletPay: (b) => req('/pay/wallet', { method: 'POST', body: JSON.stringify(b) }),
   createProvider: (b) => req('/providers', { method: 'POST', body: JSON.stringify(b) }),
 };

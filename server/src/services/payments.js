@@ -6,7 +6,7 @@ import { BILLING } from '../meta.js';
 import { getBookingFee } from './config.js';
 import { adjustWallet } from './billing.js';
 import { announceRequest } from './notify.js';
-import { createPaymentLink, verifyTransaction } from './flutterwave.js';
+import { createPaymentLink, verifyTransaction, verifyByReference } from './flutterwave.js';
 
 const httpError = (status, message) => Object.assign(new Error(message), { status, code: status === 503 ? 'PAYMENTS_OFF' : undefined });
 const webUrl = () => (process.env.WEB_URL || '').replace(/\/$/, '');
@@ -41,34 +41,58 @@ export const startPlanPayment = (provider, plan, email) =>
 async function applyEffects(tx) {
   if (tx.purpose === 'booking') {
     const r = await Request.findOneAndUpdate({ _id: tx.request, status: 'awaiting_payment' }, { status: 'new', bookingStatus: 'paid', bookingFee: tx.amount, submittedAt: new Date() }, { new: true });
-    await Payment.create({ kind: 'booking', amount: tx.amount, request: tx.request, txRef: tx.txRef, method: 'flutterwave', note: 'Booking fee (Flutterwave)' });
+    await Payment.create({ kind: 'booking', amount: tx.amount, request: tx.request, txRef: tx.txRef, method: 'flutterwave', gatewayFee: tx.gatewayFee, feePaidBy: tx.feePaidBy, note: 'Booking fee (Flutterwave)' });
     if (r) announceRequest(r);
   } else if (tx.purpose === 'topup') {
-    await adjustWallet(tx.provider, { money: tx.amount, kind: 'topup', amount: tx.amount, txRef: tx.txRef, method: 'flutterwave', note: 'Wallet top-up (Flutterwave)' });
+    await adjustWallet(tx.provider, { money: tx.amount, kind: 'topup', amount: tx.amount, txRef: tx.txRef, method: 'flutterwave', gatewayFee: tx.gatewayFee, feePaidBy: tx.feePaidBy, note: 'Wallet top-up (Flutterwave)' });
   } else {
-    await adjustWallet(tx.provider, { leads: tx.leads || 0, kind: 'plan', amount: tx.amount, plan: tx.planName, txRef: tx.txRef, method: 'flutterwave', note: `${tx.planName} (Flutterwave)` });
+    await adjustWallet(tx.provider, { leads: tx.leads || 0, kind: 'plan', amount: tx.amount, plan: tx.planName, txRef: tx.txRef, method: 'flutterwave', gatewayFee: tx.gatewayFee, feePaidBy: tx.feePaidBy, note: `${tx.planName} (Flutterwave)` });
   }
 }
 
-// Verify a payment with Flutterwave and, if genuine and unseen, apply it. Safe to call repeatedly (redirect + webhook).
+// Verify a payment with Flutterwave and, if genuine and unseen, apply it. Safe to call repeatedly (redirect + webhook + background check).
+// Without a transaction id (customer closed the page, or the redirect lost it) it looks the payment up by our own reference.
 export async function settle(txRef, flwId) {
   const tx = await Transaction.findOne({ txRef });
   if (!tx) throw httpError(404, 'Unknown payment reference');
   if (tx.status === 'successful') return tx;
-  if (!/^\d+$/.test(String(flwId))) throw httpError(400, 'Invalid transaction id');
 
-  const v = await verifyTransaction(flwId);
+  let v;
+  if (flwId && /^\d+$/.test(String(flwId))) v = await verifyTransaction(flwId);
+  else v = await verifyByReference(txRef);
+  if (!v) return tx; // nothing completed on Flutterwave yet
   if (v.tx_ref !== tx.txRef) throw httpError(400, 'Payment reference mismatch');
   if (v.status !== 'successful') {
     if (v.status === 'failed') { tx.status = 'failed'; await tx.save(); }
     return tx;
   }
-  if (v.currency !== tx.currency || Number(v.amount) < tx.amount) {
+  // The customer may have paid extra to cover the gateway fee (charged_amount). Never accept LESS than the price.
+  const paid = Number(v.charged_amount ?? v.amount);
+  if (v.currency !== tx.currency || Number(v.amount) < tx.amount || paid < tx.amount) {
     tx.status = 'failed'; await tx.save();
     throw httpError(400, 'Payment amount did not match');
   }
-  const claimed = await Transaction.findOneAndUpdate({ _id: tx._id, status: { $ne: 'successful' } }, { status: 'successful', flwId: String(flwId), paidAt: new Date() }, { new: true });
+  const fee = Math.max(0, Number(v.app_fee ?? 0) || 0);
+  const feePaidBy = paid > tx.amount + 0.001 ? 'client' : 'qcz';
+  const claimed = await Transaction.findOneAndUpdate(
+    { _id: tx._id, status: { $ne: 'successful' } },
+    { status: 'successful', flwId: String(v.id || flwId || ''), paidAt: new Date(), gatewayFee: feePaidBy === 'client' ? Math.round((paid - tx.amount) * 100) / 100 : fee, feePaidBy },
+    { new: true }
+  );
   if (!claimed) return Transaction.findById(tx._id);
   await applyEffects(claimed);
   return claimed;
+}
+
+// Background safety net: ask Flutterwave about every payment still pending, so Money updates even when the
+// customer never returned to the site and no webhook arrived. Returns how many were completed.
+export async function reconcilePending({ limit = 25, minAgeMs = 20000 } = {}) {
+  if (!process.env.FLW_SECRET_KEY) return { checked: 0, completed: 0 };
+  const list = await Transaction.find({ status: 'pending', createdAt: { $lt: new Date(Date.now() - minAgeMs), $gt: new Date(Date.now() - 3 * 864e5) } }).sort('createdAt').limit(limit);
+  let completed = 0;
+  for (const t of list) {
+    try { const r = await settle(t.txRef); if (r.status === 'successful') completed++; }
+    catch (e) { console.error('Reconcile failed', t.txRef, e.message); }
+  }
+  return { checked: list.length, completed };
 }

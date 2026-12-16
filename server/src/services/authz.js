@@ -5,10 +5,10 @@ import Staff from '../models/Staff.js';
 export async function auth(req, res, next) {
   try {
     const t = jwt.verify((req.headers.authorization || '').replace('Bearer ', ''), process.env.JWT_SECRET);
-    if (t.legacy) { req.staff = { id: undefined, name: 'Admin', role: 'admin' }; return next(); }
+    if (t.legacy) { req.staff = { id: undefined, name: 'Admin', role: 'admin', sid: t.sid }; return next(); }
     const s = await Staff.findById(t.id);
     if (!s || !s.active) return res.status(401).json({ error: 'Unauthorized' });
-    req.staff = { id: s._id, name: s.name, role: s.role };
+    req.staff = { id: s._id, name: s.name, role: s.role, sid: t.sid };
     next();
   } catch {
     res.status(401).json({ error: 'Unauthorized' });

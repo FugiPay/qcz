@@ -18,7 +18,7 @@ export async function writeSetting(key, value) {
 
 export async function getBookingFee() {
   const v = await read('bookingFee', null);
-  return Number.isFinite(Number(v)) && v !== null ? Number(v) : BILLING.bookingFee;
+  return v !== null && v !== '' && v !== undefined && Number.isFinite(Number(v)) ? Number(v) : BILLING.bookingFee;
 }
 
 // Manual mobile-money (USSD) payment details. QCZ fills in its collection numbers and the exact dial steps in the dashboard.
@@ -34,7 +34,8 @@ export const DEFAULT_USSD = {
     steps: `1. Open your ${n.name} Mobile Money menu on your phone (dial the ${n.name} Money USSD code).\n2. Choose Send Money (or Pay).\n3. Enter the QCZ ${n.name} number shown above.\n4. Enter the amount, then the reference shown on this page.\n5. Confirm with your PIN. Keep the SMS confirmation.`,
   }])),
 };
-export async function getUssd() {
+// What staff typed per network (blank number = use the dedicated QCZ MoMo number below)
+export async function getUssdRaw() {
   const v = await read('ussd', null);
   const d = DEFAULT_USSD;
   return {
@@ -42,7 +43,36 @@ export async function getUssd() {
     networks: Object.fromEntries(NETWORKS.map((n) => [n.key, { ...d.networks[n.key], ...(v?.networks?.[n.key] || {}) }])),
   };
 }
+// What clients and providers see: every network falls back to the one dedicated QCZ MoMo number
+export async function getUssd() {
+  const [raw, c] = await Promise.all([getUssdRaw(), getContact()]);
+  return {
+    note: raw.note,
+    networks: Object.fromEntries(NETWORKS.map((n) => [n.key, { ...raw.networks[n.key], number: raw.networks[n.key].number || c.momo.number, name: raw.networks[n.key].name || c.momo.name }])),
+  };
+}
 export const ussdEnabled = (u) => NETWORKS.some((n) => u.networks[n.key].number);
+
+// Contact numbers (calls / WhatsApp), official email and the dedicated MoMo number. All editable in Admin Settings.
+export const DEFAULT_CONTACT = {
+  phones: [{ id: 'dispatch', label: 'Dispatch desk', number: '0976 392 848', call: true, whatsapp: true }],
+  email: '',
+  momo: { number: '+260575570770', name: '' },
+};
+export async function getContact() {
+  const v = await read('contact', null);
+  return {
+    phones: Array.isArray(v?.phones) ? v.phones : DEFAULT_CONTACT.phones,
+    email: v?.email ?? DEFAULT_CONTACT.email,
+    momo: { ...DEFAULT_CONTACT.momo, ...(v?.momo || {}) },
+  };
+}
+
+// Who pays Flutterwave's fee: 'client' (added on top at checkout, set in the Flutterwave dashboard) or 'qcz'
+export async function getGatewayPayer() { return (await read('gatewayPayer', 'client')) === 'qcz' ? 'qcz' : 'client'; }
+
+// "Reset Money to zero": the ledger and treasury only count records from this moment on (nothing is deleted)
+export async function getMoneyBaseline() { const v = await read('moneyBaseline', null); const d = v ? new Date(v) : null; return d && !isNaN(d) ? d : null; }
 
 // Estimated Flutterwave charge, percent of each online payment (used only for the Treasury estimate)
 export async function getGatewayPct() {

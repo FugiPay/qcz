@@ -14,6 +14,8 @@ const schema = new mongoose.Schema(
     planName: String,
     leads: Number,
     flwId: String,
+    gatewayFee: { type: Number, default: 0 }, // what Flutterwave charged on this payment
+    feePaidBy: { type: String, enum: ['client', 'qcz', ''], default: '' },
     paidAt: Date,
   },
   { timestamps: true }
