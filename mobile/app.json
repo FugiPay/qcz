@@ -18,7 +18,7 @@
         "expo-splash-screen",
         {
           "image": "./assets/logo.png",
-          "imageWidth": 200,
+          "imageWidth": 220,
           "resizeMode": "contain",
           "backgroundColor": "#ffffff"
         }
@@ -27,7 +27,7 @@
     "android": {
       "package": "zm.quickconnect.app",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/icon.png",
+        "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#ffffff"
       }
     },
@@ -36,6 +36,9 @@
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
       }
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
     }
   }
 }

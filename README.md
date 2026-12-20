@@ -124,3 +124,7 @@ Staff log in at `https://qczambia.web.app/#admin` with **email and password**. I
 - ADD-04 / REV-01 / REV-02: Money cards and the 3-step math follow one period selector; the two amber cards are labelled "Live all-time balance".
 - REV-03: Terms and the default Q&A now state the 7-day claim window, 24-hour manual/USSD refunds and up to 7 days for online reversals.
 - Homepage: tagline, Select Town, side-by-side Request / Browse buttons, six-card services grid, booking-fee banner. Also fixes `button.btn` specificity that made every accent/ghost button teal.
+
+## Update 20: icons and share assets
+- Web: favicon (SVG, ICO, 16/32 PNG), Apple touch icon, PWA icons (192, 512, maskable), `manifest.webmanifest`, theme colour, description and Open Graph / Twitter tags with a 1200x630 share image. Rebuild and `firebase deploy --only hosting`.
+- Mobile: padded Android adaptive-icon foreground (`assets/adaptive-icon.png`), web favicon, and the splash moved into the `expo-splash-screen` plugin (run `npx expo install expo-splash-screen`, then `npx expo prebuild --clean` if you build natively).
