@@ -23,6 +23,12 @@ async function sendWhatsApp(text) {
   if (!res.ok) throw new Error(`WhatsApp ${res.status}`);
 }
 
+// Mail to one person (password reset links). Returns false when email is not set up, so the caller can fall back to a copyable link.
+export async function sendMailTo(to, subject, text) {
+  if (!process.env.SMTP_HOST || !to) return false;
+  try { await mailer().sendMail({ from: process.env.MAIL_FROM || process.env.SMTP_USER, to, subject, text }); return true; } catch (e) { console.error('Mail failed:', e.message); return false; }
+}
+
 // Never throws: an alert failing must not break a client's request.
 export async function alertStaff(subject, text) {
   const results = await Promise.allSettled([sendEmail(subject, text), sendWhatsApp(`${subject}\n${text}`)]);

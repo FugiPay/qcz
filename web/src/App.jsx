@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api, money, savedCity, saveCity, waLink } from './api.js';
 import Check from './pages/Check.jsx';
+import ResetPassword from './pages/ResetPassword.jsx';
 import { Logo, QueueBanner, TermsLink, Outage } from './components.jsx';
 import { HOURS_TEXT, TARGET_NOTICE } from './hours.js';
 import Browse from './pages/Browse.jsx';
@@ -128,6 +129,7 @@ export default function App() {
   const payResult = location.pathname.startsWith('/pay-result');
   const privacy = location.pathname === '/privacy' || page === 'privacy'; // works with or without the API
   const faq = page === 'faq';
+  const reset = page === 'reset'; // password reset link, works without the API data
   const check = page === 'check'; // connection test, works without the API
   const ratePath = location.pathname.match(/^\/rate\/([A-Za-z0-9_-]+)/);
   const rate = page === 'rate' || !!ratePath; // private rating link, works without the directory data
@@ -160,7 +162,8 @@ export default function App() {
       {meta?.banner && !payResult && <div className="promo-banner"><div className="container">{meta.banner.text}</div></div>}
 
       <main>
-        {err && !privacy && !rate && !faq && !check && <div className="container narrow"><Outage /></div>}
+        {err && !privacy && !rate && !faq && !check && !reset && <div className="container narrow"><Outage /></div>}
+        {reset && !privacy && !payResult && <ResetPassword token={query.get('t') || ''} />}
         {check && !privacy && !payResult && <Check />}
         {meta && payResult && !privacy && <PayResult meta={meta} />}
         {privacy && <Privacy />}

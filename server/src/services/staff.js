@@ -41,6 +41,11 @@ export async function ensureFirstAdmin() {
     await Staff.create({ name: 'Admin', email: ADMIN_EMAIL.toLowerCase().trim(), role: 'superadmin', ...(await hashPassword(ADMIN_PASSWORD)) });
     console.log(`Created first Super Admin login: ${ADMIN_EMAIL}`);
   }
+  // Print a one-time password reset link in the logs for this login (Render > Logs). Remove RESET_LINK_EMAIL afterwards.
+  if (process.env.RESET_LINK_EMAIL) {
+    const s = await Staff.findOne({ email: process.env.RESET_LINK_EMAIL.toLowerCase().trim() });
+    if (s) { const { createResetLink } = await import('./reset.js'); console.log(`PASSWORD RESET LINK for ${s.email} (valid 60 minutes, works once): ${await createResetLink(s, 'server start')}`); } else console.log(`RESET_LINK_EMAIL: no login found for ${process.env.RESET_LINK_EMAIL}`);
+  }
   // Promote one existing login to Super Admin (switch it on too). Safe to leave set; remove it once the right people are Super Admins.
   if (SUPER_ADMIN_EMAIL) {
     const r = await Staff.updateOne({ email: SUPER_ADMIN_EMAIL.toLowerCase().trim() }, { $set: { role: 'superadmin', active: true } });

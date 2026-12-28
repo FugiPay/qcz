@@ -367,3 +367,50 @@ button.stat { text-align: left; cursor: pointer; font-family: inherit; }
 .alerts-banner { display: flex; gap: 10px; justify-content: space-between; align-items: flex-start; }
 .seg { max-width: 100%; overflow-x: auto; }
 .pill-low { background: #fde8e8; color: #b42318; }
+
+
+/* ---- update 19: homepage redesign, money math, shifts */
+.tagline { display: block; font-size: .68rem; font-weight: 500; color: var(--muted); line-height: 1.15; letter-spacing: .1px; }
+.brand-text { line-height: 1.15; }
+.town-label { display: block !important; }
+.town-title { display: flex; align-items: center; gap: 6px; font-weight: 700; margin-bottom: 6px; }
+.town-title .pin { color: #d92d20; font-size: 1.1rem; }
+.town-bar select { width: 100% !important; max-width: 520px; }
+.hero .lead.small { font-size: .92rem; opacity: .85; }
+.cta2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 24px 0 8px; max-width: 620px; }
+.cta2-col { display: flex; flex-direction: column; gap: 6px; }
+.cta2-col small { color: #ffffffcc; font-size: .8rem; text-align: center; }
+.cta2 .btn { width: 100%; text-align: center; padding-left: 10px; padding-right: 10px; }
+.btn-outline-light { background: transparent; color: #fff; border: 2px solid #ffffffaa; } .btn-outline-light:hover { background: #ffffff22; }
+.tap-hint { margin: -6px 0 14px; }
+.services-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (min-width: 900px) { .services-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.svc { display: flex; align-items: flex-start; gap: 10px; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; font: inherit; color: var(--text); cursor: pointer; transition: .15s; }
+.svc:hover { border-color: var(--brand); box-shadow: var(--shadow); transform: translateY(-2px); }
+.svc-icon { display: grid; place-items: center; flex: 0 0 38px; width: 38px; height: 38px; border-radius: 10px; background: var(--brand-l); font-size: 1.2rem; }
+.svc-text strong { display: block; font-size: .95rem; line-height: 1.2; }
+.svc-text small { display: block; color: var(--muted); margin-top: 3px; font-size: .78rem; line-height: 1.3; }
+.fee-banner { margin-top: 18px; background: linear-gradient(135deg, var(--brand-d), var(--brand)); color: #fff; border-radius: var(--radius); padding: 14px 16px; font-size: .92rem; }
+.fee-banner .secure { margin-top: 6px; font-size: .82rem; opacity: .9; }
+.pdf-tile { display: grid; place-items: center; width: 100%; height: 100%; min-height: 72px; background: #fde8e6; color: #b42318; font-weight: 800; border-radius: 8px; }
+.how-adds.math h5 { margin: 14px 0 4px; }
+.mathrows { list-style: none; margin: 0 0 4px; padding: 0; }
+.mathrows li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px dashed var(--line); font-size: .92rem; }
+.mathrows li.sum { border-bottom: 0; border-top: 2px solid var(--line); font-weight: 700; padding-top: 7px; }
+.stats.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.stat.live { position: relative; padding-top: 30px; }
+.live-pill { position: absolute; top: 8px; left: 8px; background: #fff; color: #92400e; border: 1px solid #f2dba6; border-radius: 99px; font-size: .62rem; font-weight: 800; padding: 2px 8px; letter-spacing: .2px; }
+.bad-note { border-color: #f4b6ae; background: #fff6f5; }
+.bad-note input:not([type=checkbox]) { margin: 8px 0; }
+.contact-row { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; }
+.ledger.shifts li { flex-wrap: wrap; }
+.plan-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 600px) { .cta2 .btn-lg { font-size: .92rem; padding: 14px 8px; } .stats.two { grid-template-columns: 1fr 1fr; } }
+
+/* `button.btn` (specificity 0,1,1) was beating the colour variants, so every <button class="btn btn-accent|ghost|light"> rendered teal. Match its specificity. */
+button.btn-accent { background: var(--accent); color: #2b1b00; } button.btn-accent:hover { background: var(--accent-d); color: #fff; }
+button.btn-ghost { background: transparent; color: #fff; border: 1px solid #ffffff66; } button.btn-ghost:hover { background: #ffffff1f; }
+button.btn-light { background: #fff; color: var(--brand); border: 1px solid var(--line); } button.btn-light:hover { background: var(--brand-l); }
+button.btn-outline-light { background: transparent; color: #fff; border: 2px solid #ffffffaa; } button.btn-outline-light:hover { background: #ffffff22; }
+button.btn-wa { background: #1fa855; color: #fff; }
+.cta2 .btn-accent { border: 2px solid transparent; }

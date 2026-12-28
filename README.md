@@ -141,3 +141,9 @@ To make an existing login a Super Admin without changing its password, set `SUPE
 **Roles:** Super Admin (new) > Admin > Operations Manager > Staff. A Super Admin creates, edits, switches off and deletes every login. An Admin manages Managers and Staff only and cannot touch Admin or Super Admin logins. Nobody can change or delete their own level or login, and the last active Super Admin cannot be removed. Until a Super Admin exists, Admins keep full control (nobody is locked out after upgrading). Sign out and in again after a role change.
 
 **Airtel / Zamtel:** `#check` ("Test my connection") tests Internet, Cloudflare, the website and the server and sends the result on WhatsApp; it is linked from the outage notice. Data requests now retry twice on weak connections. See the notes in the update message for DNS and custom-domain steps.
+
+**Password reset links (added to update 21).** Three ways, all one-time links that expire in 60 minutes:
+1. *Right now, no password in Render:* set `RESET_LINK_EMAIL` = the locked-out login's email, save (redeploys), open Render > Logs and copy the line `PASSWORD RESET LINK for ...`. Send it to the person (WhatsApp). Remove `RESET_LINK_EMAIL` afterwards.
+2. *Admins:* Team tab > **Reset link** next to a login (Super Admin: anyone; Admin: Managers and Staff, and their own). Copy the link and send it.
+3. *Self-service:* on the staff sign-in page type your email and press **Forgot password?**. The link is emailed when SMTP is set up in Render (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, optional `MAIL_FROM`); otherwise ask for a link as in 1 or 2.
+The link opens `#reset?t=...` where the person chooses a new password. A used or expired link says so.

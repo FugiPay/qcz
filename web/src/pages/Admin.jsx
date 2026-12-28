@@ -363,6 +363,7 @@ function TeamTab({ token, me }) {
                 {mine ? <select value={s.role} onChange={(e) => upd(s, { role: e.target.value })}>{levels.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select> : <span className="pill">{ROLE_NAMES[s.role] || s.role}</span>}
                 <span className={`pill ${s.active ? 'pill-ok' : ''}`}>{s.active ? 'Active' : 'Switched off'}</span>
                 <div className="row-actions">
+                  {(mine || isMe(s)) && <button className="link-danger" onClick={async () => { try { const r = await api.resetLink(token, s._id); window.prompt(`Copy this one-time link and send it to ${s.name} (works once, valid ${r.minutes} minutes):`, r.url); } catch (e) { setErr(e.message); } }}>Reset link</button>}
                   {(mine || isMe(s)) && <button className="btn btn-sm btn-light" onClick={() => { const p = window.prompt(`New password for ${s.name} (at least 8 characters)`); if (p) upd(s, { password: p }); }}>Reset password</button>}
                   {mine && <button className="link-danger" onClick={() => upd(s, { active: !s.active })}>{s.active ? 'Switch off' : 'Switch on'}</button>}
                   {mine && <button className="link-danger" onClick={() => remove(s)}>Delete</button>}
@@ -567,6 +568,12 @@ export default function Admin({ meta, reloadMeta = () => {} }) {
         <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="Password" autoComplete="current-password" />
         {err && <p className="error">{err}</p>}
         <button className="btn">Sign in</button>
+        <p className="muted" style={{ marginTop: 10 }}>
+          <button type="button" className="link-btn" onClick={async () => {
+            if (!/^\S+@\S+\.\S+$/.test(email)) return setErr('Type your email above first, then press "Forgot password?".');
+            try { const r = await api.forgot(email); setErr(''); window.alert(r.message); } catch (e2) { setErr(e2.message); }
+          }}>Forgot password?</button>
+        </p>
       </form>
     );
 

@@ -23,6 +23,8 @@ import BannedNrc from '../models/BannedNrc.js';
 import { isOverdue } from '../hours.js';
 import { hashPassword, checkPassword, audit, normNrc, canManage } from '../services/staff.js';
 import { clientIp } from '../services/ip.js';
+import { createResetLink, findReset, useReset, RESET_MINUTES } from '../services/reset.js';
+import { sendMailTo } from '../services/notify.js';
 import { getLines, getTowns, townNames, publicLine, leadCost, walletMinFor, findSub } from '../services/lines.js';
 import { chargeLead, refundLead, adjustWallet, canAfford, isAvailable } from '../services/billing.js';
 import { startBookingPayment, startTopupPayment, startPlanPayment, settle, paymentsReady } from '../services/payments.js';
@@ -617,6 +619,32 @@ async function lastTopGuard(s) {
   if (['superadmin', 'admin'].includes(s.role) && s.active && !(await liveTopCount(s._id))) return 'There must always be at least one active Super Admin or Admin.';
   return '';
 }
+// Forgot password: emails a one-time link when email is set up. Always answers the same, so it cannot be used to find out who has a login.
+const forgotLimiter = limiter(60 * 60 * 1000, 6, 'Too many reset requests. Please wait an hour or ask a Super Admin for a link.');
+router.post('/admin/forgot', forgotLimiter, async (req, res) => {
+  const email = str(req.body?.email, 120).toLowerCase();
+  const s = email && (await Staff.findOne({ email, active: true }));
+  if (s) { const url = await createResetLink(s, 'self-service'); await sendMailTo(s.email, 'Reset your Quick Connect Zambia password', `Hello ${s.name},\n\nUse this link to choose a new password. It works once and expires in ${RESET_MINUTES} minutes:\n${url}\n\nIf you did not ask for this, ignore this email.`); }
+  res.json({ ok: true, message: 'If that email has a login and email sending is set up, a reset link is on its way. If nothing arrives in a few minutes, ask a Super Admin for a link.', emailEnabled: !!process.env.SMTP_HOST });
+});
+router.get('/admin/reset-password/check', async (req, res) => res.json({ valid: !!(await findReset(req.query.t)) }));
+router.post('/admin/reset-password', limiter(15 * 60 * 1000, 20, WAIT), async (req, res) => {
+  const { token, password } = req.body || {};
+  if (typeof password !== 'string' || password.length < 8) return res.status(400).json({ error: 'Use at least 8 characters' });
+  const s = await useReset(token, password);
+  if (!s) return res.status(400).json({ error: 'This link has expired or was already used. Ask a Super Admin for a new one.' });
+  await AuditLog.create({ staff: s._id, staffName: s.name, role: s.role, action: 'Password reset by link', target: s.name });
+  res.json({ ok: true });
+});
+router.post('/admin/staff/:id/reset-link', auth, only('admin'), async (req, res) => {
+  const s = validId(req.params.id) && (await Staff.findById(req.params.id));
+  if (!s) return res.status(404).json({ error: 'Not found' });
+  const self = String(s._id) === String(req.staff.id);
+  if (!self && !canManage(req.staff.role, s.role, await superExists())) return res.status(403).json({ error: 'Only a Super Admin can reset that login.' });
+  const url = await createResetLink(s, req.staff.name);
+  await audit(req, 'Created password reset link', s.name, s.role);
+  res.json({ url, minutes: RESET_MINUTES });
+});
 router.get('/admin/staff', auth, only('admin'), async (_req, res) => res.json(await Staff.find().sort('createdAt')));
 router.post('/admin/staff', auth, only('admin'), async (req, res) => {
   const { name, email, password, role } = req.body || {};
