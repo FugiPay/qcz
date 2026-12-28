@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { api, money, savedCity, saveCity } from './api.js';
+import { api, money, savedCity, saveCity, waLink } from './api.js';
+import Check from './pages/Check.jsx';
 import { Logo, QueueBanner, TermsLink, Outage } from './components.jsx';
 import { HOURS_TEXT, TARGET_NOTICE } from './hours.js';
 import Browse from './pages/Browse.jsx';
@@ -12,9 +13,9 @@ import Privacy from './pages/Privacy.jsx';
 import Faq from './pages/Faq.jsx';
 import Rate from './pages/Rate.jsx';
 
-const CLIENT_STEPS = [
+const CLIENT_STEPS = (fee) => [
   ['Tell us what you need', 'Choose a service line and sub-service, say where you are, and describe the job.'],
-  ['Pay the K5 booking fee', 'Pay by Mobile Money (MTN, Airtel, Zamtel) to submit. If we cannot match you, the K5 stays as credit for your next request.'],
+  [fee > 0 ? `Pay the K${fee} booking fee` : 'Submit your request', fee > 0 ? `Pay by Mobile Money (MTN, Airtel, Zamtel) or the phone menu (USSD) to submit. If we cannot match you, the K${fee} stays as credit for your next request.` : 'There is no booking fee right now.'],
   ['We connect you', 'We confirm by phone and connect you with a verified provider. You agree the price and pay the provider directly.'],
 ];
 const PROVIDER_STEPS = [
@@ -37,16 +38,30 @@ function Steps({ title, steps, action, onClick }) {
   );
 }
 
+// The six shortcut cards on the homepage. Matched to the service lines by name, so renamed lines still show up.
+const SHORTCUTS = [
+  { re: /artisan|technician/i, name: 'Artisan', sub: 'Plumber, electrician, carpenter etc', icon: '🛠️' },
+  { re: /domestic|home/i, name: 'Home Helps', sub: 'Maid, gardener, care giver etc', icon: '🏠' },
+  { re: /property|rent|real estate/i, name: 'Rental & Property', sub: 'Houses, flats & plots for sale', icon: '🏢' },
+  { re: /transport|ride/i, name: 'Transport', sub: 'Local and intercity transit', icon: '🚌' },
+  { re: /errand|delivery|day work/i, name: 'Errands Runner / Day Work', sub: 'Grocery, spare parts runs / piece work', icon: '🏃' },
+  { re: /hire|event|equipment/i, name: 'Hire & Events Equipment', sub: 'Catering dishes / portable toilets', icon: '🎪' },
+];
+
 function Home({ meta, go }) {
-  const [town, setTown] = useState(savedCity());
+  const pilot = meta.towns.find((t) => /mazabuka/i.test(t.name))?.name || '';
+  const [town, setTown] = useState(savedCity() || pilot);
   const pick = (v) => { setTown(v); saveCity(v); };
+  const fee = Number(meta.billing.bookingFee);
+  const cards = SHORTCUTS.map((sc) => ({ ...sc, line: meta.categories.find((c) => sc.re.test(c.name)) })).filter((c) => c.line);
+  const withCity = town ? `&city=${encodeURIComponent(town)}` : '';
   return (
     <>
       <div className="town-bar">
         <div className="container">
-          <label>📍 <span>Town</span>
-            <select value={town} onChange={(e) => pick(e.target.value)} aria-label="Town filter">
-              <option value="">All Towns (Lusaka, Mazabuka &amp; expansion)</option>
+          <label className="town-label"><span className="town-title"><span className="pin" aria-hidden="true">📍</span> Select Town</span>
+            <select value={town} onChange={(e) => pick(e.target.value)} aria-label="Select town">
+              <option value="">All towns (Lusaka, Mazabuka &amp; expansion)</option>
               {meta.towns.map((t) => <option key={t._id} value={t.name}>{t.name}{t.status === 'coming_soon' ? ' (launching soon)' : ''}</option>)}
             </select>
           </label>
@@ -56,25 +71,37 @@ function Home({ meta, go }) {
       <section className="hero">
         <div className="container hero-inner">
           <h1>Find verified service providers you can trust.</h1>
-          <p className="lead">{TARGET_NOTICE}</p>
-          <div className="cta">
-            <button className="btn btn-accent btn-lg" onClick={() => go('request')}>Request a Provider</button>
-            <button className="btn btn-ghost btn-lg" onClick={() => go(`browse${town ? `?city=${encodeURIComponent(town)}` : ''}`)}>Browse Verified Directory</button>
+          <p className="lead">Do you need a vetted service provider? Get connected today.</p>
+          <p className="lead small">{TARGET_NOTICE}</p>
+          <div className="cta2">
+            <div className="cta2-col">
+              <button className="btn btn-accent btn-lg" onClick={() => go(`request${town ? `?city=${encodeURIComponent(town)}` : ''}`)}>Request a Provider <span aria-hidden="true">→</span></button>
+              <small>Tell us what you need</small>
+            </div>
+            <div className="cta2-col">
+              <button className="btn btn-outline-light btn-lg" onClick={() => go(`browse${town ? `?city=${encodeURIComponent(town)}` : ''}`)}>🔍 Browse Providers</button>
+              <small>Explore all verified pros</small>
+            </div>
           </div>
-          <p className="fee-note"><strong>Client Booking Fee: {money(meta.billing.bookingFee)}</strong> via Mobile Money (MTN, Airtel, Zamtel) before final submission. Rolls over as credit if unmatched. Pay the service fee directly to the provider.</p>
         </div>
       </section>
 
       <section className="section">
         <div className="container">
-          <h2 className="section-title">What are you looking for?</h2>
-          <div className="grid services">
-            {meta.categories.map((c, i) => (
-              <button key={c.id} className="service big" onClick={() => go(`browse?category=${c.id}${town ? `&city=${encodeURIComponent(town)}` : ''}`)}>
-                <span className="service-icon">{c.icon}</span>
-                <span><strong>{String(i + 1).padStart(2, '0')}. {c.name} ({c.services.length})</strong><small>{c.blurb}</small></span>
+          <h2 className="section-title">Our Services</h2>
+          <p className="muted tap-hint">Tap a category to request directly</p>
+          <div className="services-grid">
+            {cards.map((c) => (
+              <button key={c.line.id} className="svc" onClick={() => go(`request?category=${c.line.id}${withCity}`)}>
+                <span className="svc-icon" aria-hidden="true">{c.icon}</span>
+                <span className="svc-text"><strong>{c.name}</strong><small>{c.sub}</small></span>
               </button>
             ))}
+          </div>
+          <div className="fee-banner">
+            <strong>{fee > 0 ? `Client Booking Fee: ${money(fee)} via Mobile Money (MTN, Airtel, Zamtel)` : 'No booking fee today'}</strong>
+            {fee > 0 && <span> • Before final submission</span>}
+            <div className="secure">🔒 Secure Mobile Money Checkout</div>
           </div>
         </div>
       </section>
@@ -82,7 +109,7 @@ function Home({ meta, go }) {
       <section className="section alt">
         <div className="container">
           <div className="grid two">
-            <Steps title="For clients" steps={CLIENT_STEPS} action="Request a provider" onClick={() => go('request')} />
+            <Steps title="For clients" steps={CLIENT_STEPS(fee)} action="Request a provider" onClick={() => go('request')} />
             <Steps title="For providers" steps={PROVIDER_STEPS} action="Join Quick Connect Zambia" onClick={() => go('provider')} />
           </div>
         </div>
@@ -101,6 +128,7 @@ export default function App() {
   const payResult = location.pathname.startsWith('/pay-result');
   const privacy = location.pathname === '/privacy' || page === 'privacy'; // works with or without the API
   const faq = page === 'faq';
+  const check = page === 'check'; // connection test, works without the API
   const ratePath = location.pathname.match(/^\/rate\/([A-Za-z0-9_-]+)/);
   const rate = page === 'rate' || !!ratePath; // private rating link, works without the directory data
 
@@ -132,12 +160,13 @@ export default function App() {
       {meta?.banner && !payResult && <div className="promo-banner"><div className="container">{meta.banner.text}</div></div>}
 
       <main>
-        {err && !privacy && !rate && !faq && <div className="container narrow"><Outage /></div>}
+        {err && !privacy && !rate && !faq && !check && <div className="container narrow"><Outage /></div>}
+        {check && !privacy && !payResult && <Check />}
         {meta && payResult && !privacy && <PayResult meta={meta} />}
         {privacy && <Privacy />}
         {faq && !privacy && !payResult && <Faq meta={meta} />}
         {rate && !privacy && !payResult && <Rate token={ratePath?.[1] || query.get('t') || ''} />}
-        {meta && !payResult && !privacy && page === 'home' && <Home meta={meta} go={go} />}
+        {meta && !payResult && !privacy && !check && page === 'home' && <Home meta={meta} go={go} />}
         {meta && !payResult && !privacy && page === 'browse' && <div className="container"><Browse key={hash} meta={meta} initialCategory={query.get('category') || ''} initialCity={query.get('city') || ''} go={go} /></div>}
         {meta && !payResult && !privacy && page === 'request' && (
           <div className="container narrow">
@@ -160,7 +189,10 @@ export default function App() {
           <div>
             <strong>Contact</strong>
             <p>Hours: {HOURS_TEXT}</p>
-            <p>Call / WhatsApp: <a href="tel:0976392848">0976 392 848</a></p>
+            {(meta?.contact?.phones || [{ label: '', number: '0976 392 848', call: true, whatsapp: true }]).map((p, i) => (
+              <p key={p.id || i}>{p.label ? `${p.label}: ` : ''}{p.call !== false ? <a href={`tel:${p.number.replace(/\s/g, '')}`}>{p.number}</a> : p.number}{p.whatsapp !== false && <> · <a href={waLink(p.number)} target="_blank" rel="noreferrer">WhatsApp</a></>}</p>
+            ))}
+            {meta?.contact?.email && <p>Email: <a href={`mailto:${meta.contact.email}`}>{meta.contact.email}</a></p>}
           </div>
         </div>
       </footer>

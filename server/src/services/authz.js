@@ -15,5 +15,7 @@ export async function auth(req, res, next) {
   }
 }
 // Use after auth: only these roles may continue
-export const only = (...roles) => (req, res, next) => (roles.includes(req.staff?.role) ? next() : res.status(403).json({ error: 'Your access level cannot do this. Ask a Top-Level Admin or the Operations Manager.' }));
-export const SENIOR = ['admin', 'manager'];
+// A Super Admin can do everything an Admin can, so every 'admin' gate also lets 'superadmin' through
+export const only = (...roles) => (req, res, next) => (roles.includes(req.staff?.role) || req.staff?.role === 'superadmin' ? next() : res.status(403).json({ error: 'Your access level cannot do this. Ask an Admin or the Operations Manager.' }));
+export const SENIOR = ['superadmin', 'admin', 'manager'];
+export const isTop = (role) => role === 'admin' || role === 'superadmin';

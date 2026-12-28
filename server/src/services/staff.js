@@ -18,22 +18,34 @@ export async function checkPassword(staff, password) {
 }
 export const normNrc = (v) => String(v || '').replace(/[^0-9a-z]/gi, '').toLowerCase();
 
-// First start: create the first Top-Level Admin from ADMIN_EMAIL + ADMIN_PASSWORD (only when nobody exists yet)
+// Who may manage whom. Super Admin: every login. Admin: Operations Managers and Staff only.
+// Until a Super Admin exists, Admins keep full control of logins (so nobody is locked out after an upgrade).
+export const canManage = (actorRole, targetRole, superExists = true) => {
+  if (actorRole === 'superadmin') return true;
+  if (actorRole === 'admin') return ['manager', 'dispatcher'].includes(targetRole) || !superExists;
+  return false;
+};
+
+// First start: create the first login from ADMIN_EMAIL + ADMIN_PASSWORD (the owner, so a Super Admin) when nobody exists yet
 export async function ensureFirstAdmin() {
-  const { ADMIN_EMAIL, ADMIN_PASSWORD, RESET_ADMIN } = process.env;
-  // Recovery: set RESET_ADMIN=true (with ADMIN_EMAIL and ADMIN_PASSWORD) and restart to create or repair that admin login. Remove RESET_ADMIN afterwards.
+  const { ADMIN_EMAIL, ADMIN_PASSWORD, RESET_ADMIN, SUPER_ADMIN_EMAIL } = process.env;
+  // Recovery: set RESET_ADMIN=true (with ADMIN_EMAIL and ADMIN_PASSWORD) and restart to create or repair that login:
+  // it is switched on, made a Super Admin and given that password. Remove RESET_ADMIN afterwards.
   if (RESET_ADMIN === 'true' && ADMIN_EMAIL && ADMIN_PASSWORD) {
     const email = ADMIN_EMAIL.toLowerCase().trim();
     const h = await hashPassword(ADMIN_PASSWORD);
     const s = await Staff.findOne({ email });
-    if (s) { Object.assign(s, { role: 'admin', active: true, ...h }); await s.save(); } else await Staff.create({ name: 'Admin', email, role: 'admin', ...h });
-    console.log(`RESET_ADMIN: admin login ready for ${email}. Remove RESET_ADMIN from the environment now.`);
-    return;
+    if (s) { Object.assign(s, { role: 'superadmin', active: true, ...h }); await s.save(); } else await Staff.create({ name: 'Admin', email, role: 'superadmin', ...h });
+    console.log(`RESET_ADMIN: Super Admin login ready for ${email}. Remove RESET_ADMIN from the environment now.`);
+  } else if (!(await Staff.estimatedDocumentCount()) && ADMIN_EMAIL && ADMIN_PASSWORD) {
+    await Staff.create({ name: 'Admin', email: ADMIN_EMAIL.toLowerCase().trim(), role: 'superadmin', ...(await hashPassword(ADMIN_PASSWORD)) });
+    console.log(`Created first Super Admin login: ${ADMIN_EMAIL}`);
   }
-  if (await Staff.estimatedDocumentCount()) return;
-  if (!ADMIN_EMAIL || !ADMIN_PASSWORD) return;
-  await Staff.create({ name: 'Admin', email: ADMIN_EMAIL.toLowerCase().trim(), role: 'admin', ...(await hashPassword(ADMIN_PASSWORD)) });
-  console.log(`Created first admin login: ${ADMIN_EMAIL}`);
+  // Promote one existing login to Super Admin (switch it on too). Safe to leave set; remove it once the right people are Super Admins.
+  if (SUPER_ADMIN_EMAIL) {
+    const r = await Staff.updateOne({ email: SUPER_ADMIN_EMAIL.toLowerCase().trim() }, { $set: { role: 'superadmin', active: true } });
+    console.log(r.matchedCount ? `SUPER_ADMIN_EMAIL: ${SUPER_ADMIN_EMAIL} is a Super Admin.` : `SUPER_ADMIN_EMAIL: no login found for ${SUPER_ADMIN_EMAIL}. Create it first or use RESET_ADMIN.`);
+  }
 }
 
 export async function audit(req, action, target = '', detail = '') {

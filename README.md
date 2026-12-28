@@ -128,3 +128,16 @@ Staff log in at `https://qczambia.web.app/#admin` with **email and password**. I
 ## Update 20: icons and share assets
 - Web: favicon (SVG, ICO, 16/32 PNG), Apple touch icon, PWA icons (192, 512, maskable), `manifest.webmanifest`, theme colour, description and Open Graph / Twitter tags with a 1200x630 share image. Rebuild and `firebase deploy --only hosting`.
 - Mobile: padded Android adaptive-icon foreground (`assets/adaptive-icon.png`), web favicon, and the splash moved into the `expo-splash-screen` plugin (run `npx expo install expo-splash-screen`, then `npx expo prebuild --clean` if you build natively).
+
+## Update 21: admin sign-in, Super Admin role, connection check
+**Deploy:** push (Render redeploys), then `cd web && npm run build && firebase deploy --only hosting`.
+
+**Restore a locked-out admin (do this first).** In Render > qcz-api > Environment set:
+`ADMIN_EMAIL` = the login email, `ADMIN_PASSWORD` = a new password (8+ characters), `RESET_ADMIN` = `true`. Save (it redeploys). That login is switched on, made a **Super Admin** and given the new password. Sign in at `https://qczambia.web.app/#admin`, then **delete `RESET_ADMIN`** (and change the password in Team if you like).
+To make an existing login a Super Admin without changing its password, set `SUPER_ADMIN_EMAIL` = that email instead.
+
+**Why sign-in could fail:** the server never told Express it sits behind Render's proxy, so every visitor looked like one address and the "10 attempts per 15 minutes" limit was shared by the whole internet (also the 20/hour sign-up and 15/hour payment limits). Now limits are per visitor, only wrong passwords count, and the message says "too many attempts, wait 15 minutes". A switched-off login now says so (after the password is right) instead of "Wrong email or password".
+
+**Roles:** Super Admin (new) > Admin > Operations Manager > Staff. A Super Admin creates, edits, switches off and deletes every login. An Admin manages Managers and Staff only and cannot touch Admin or Super Admin logins. Nobody can change or delete their own level or login, and the last active Super Admin cannot be removed. Until a Super Admin exists, Admins keep full control (nobody is locked out after upgrading). Sign out and in again after a role change.
+
+**Airtel / Zamtel:** `#check` ("Test my connection") tests Internet, Cloudflare, the website and the server and sends the result on WhatsApp; it is linked from the outage notice. Data requests now retry twice on weak connections. See the notes in the update message for DNS and custom-domain steps.

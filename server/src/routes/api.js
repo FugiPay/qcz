@@ -21,7 +21,8 @@ import AuditLog from '../models/AuditLog.js';
 import Setting from '../models/Setting.js';
 import BannedNrc from '../models/BannedNrc.js';
 import { isOverdue } from '../hours.js';
-import { hashPassword, checkPassword, audit, normNrc } from '../services/staff.js';
+import { hashPassword, checkPassword, audit, normNrc, canManage } from '../services/staff.js';
+import { clientIp } from '../services/ip.js';
 import { getLines, getTowns, townNames, publicLine, leadCost, walletMinFor, findSub } from '../services/lines.js';
 import { chargeLead, refundLead, adjustWallet, canAfford, isAvailable } from '../services/billing.js';
 import { startBookingPayment, startTopupPayment, startPlanPayment, settle, paymentsReady } from '../services/payments.js';
@@ -33,10 +34,15 @@ import { reqCode, provCode } from '../services/codes.js';
 const MIN_RATINGS = 3;
 const RATING_TAGS = ['On time', 'Quality work', 'Fair price'];
 const router = Router();
-const submitLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 20 });
-const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10 });
-const payLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 15 });
-const verifyLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 60 });
+// Limits count per visitor address (see services/ip.js) and answer in plain words
+const limiter = (windowMs, limit, message, extra = {}) => rateLimit({ windowMs, limit, keyGenerator: clientIp, validate: { trustProxy: false, xForwardedForHeader: false }, handler: (_q, r) => r.status(429).json({ error: message }), ...extra });
+const WAIT = 'Too many tries. Please wait a few minutes and try again.';
+const submitLimiter = limiter(60 * 60 * 1000, 20, WAIT);
+// Only WRONG passwords count; a correct sign-in never uses up the allowance
+const loginLimiter = limiter(15 * 60 * 1000, 15, 'Too many wrong sign-in attempts from this connection. Please wait 15 minutes and try again.', { skipSuccessfulRequests: true });
+const emailLimiter = limiter(15 * 60 * 1000, 25, 'Too many wrong sign-in attempts for this login. Please wait 15 minutes and try again.', { skipSuccessfulRequests: true, keyGenerator: (q) => String(q.body?.email || '').toLowerCase().trim() || clientIp(q) });
+const payLimiter = limiter(60 * 60 * 1000, 15, WAIT);
+const verifyLimiter = limiter(15 * 60 * 1000, 60, WAIT);
 
 const clean = (p) => String(p || '').replace(/\s|-/g, '');
 const phoneOk = (p) => /^(\+?260|0)\d{9}$/.test(clean(p));
@@ -46,7 +52,7 @@ const validId = (id) => mongoose.isValidObjectId(id);
 const str = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const httpError = (status, message, code) => Object.assign(new Error(message), { status, code });
 
-import { auth, only, SENIOR } from '../services/authz.js';
+import { auth, only, SENIOR, isTop } from '../services/authz.js';
 
 
 async function getBanner() { const d = await Setting.findOne({ key: 'banner' }).lean(); return d?.value?.on && d.value.text ? { text: d.value.text } : null; }
@@ -331,14 +337,16 @@ router.post('/pay/webhook', async (req, res) => {
 });
 
 // ================================================================ ADMIN
-router.post('/admin/login', loginLimiter, async (req, res) => {
+router.post('/admin/login', loginLimiter, emailLimiter, async (req, res) => {
   const { email, password } = req.body || {};
   if (email) {
     const s = await Staff.findOne({ email: String(email).toLowerCase().trim() }).select('+hash +salt');
-    if (!s || !s.active || !(await checkPassword(s, String(password || '')))) return res.status(401).json({ error: 'Wrong email or password' });
+    if (!s || !(await checkPassword(s, String(password || '')))) return res.status(401).json({ error: 'Wrong email or password' });
+    // Said only after the password is right, so it cannot be used to find out who has a login
+    if (!s.active) return res.status(403).json({ error: 'This login has been switched off. Ask a Super Admin to switch it back on.' });
     s.lastLoginAt = new Date(); await s.save();
     const shift = await Shift.create({ staff: s._id, name: s.name, role: s.role });
-    return res.json({ token: jwt.sign({ id: s._id, sid: String(shift._id) }, process.env.JWT_SECRET, { expiresIn: '12h' }), staff: { name: s.name, role: s.role } });
+    return res.json({ token: jwt.sign({ id: s._id, sid: String(shift._id) }, process.env.JWT_SECRET, { expiresIn: '12h' }), staff: { name: s.name, email: s.email, role: s.role } });
   }
   // Old shared password: only works until the first staff login exists
   if (!(await Staff.estimatedDocumentCount()) && process.env.ADMIN_PASSWORD && password === process.env.ADMIN_PASSWORD) {
@@ -555,7 +563,7 @@ router.post('/admin/providers/:id/wallet', auth, only(...SENIOR), async (req, re
     const name = prov.businessName || prov.fullName;
     const a = await Approval.create({ type: 'wallet_adjust', summary: `Wallet change for ${name}: ${money ? `K${money}` : ''}${money && leads ? ' and ' : ''}${leads ? `${leads} leads` : ''}`, reason: note, payload: { providerId: String(prov._id), money, leads }, requestedBy: { id: req.staff.id, name: req.staff.name } });
     await audit(req, 'Requested wallet change', name, `${money ? `K${money}` : ''} ${leads ? `${leads} leads` : ''}: ${note}`);
-    return res.status(202).json({ pending: true, approval: a._id, message: 'Wallet change requested. A different Top-Level Admin or the Operations Manager must approve it before it applies.' });
+    return res.status(202).json({ pending: true, approval: a._id, message: 'Wallet change requested. A different Admin or the Operations Manager must approve it before it applies.' });
   }
   const p = await adjustWallet(req.params.id, { money, leads, kind: 'topup', amount: money, method: how, note: note || (how === 'ussd' ? 'Top-up by USSD confirmed by QCZ staff' : 'Payment received by QCZ staff') });
   await audit(req, 'Wallet top-up', p.businessName || p.fullName, `K${money}${leads ? ` and ${leads} leads` : ''} (${how === 'ussd' ? 'USSD' : 'cash'} received)${note ? ': ' + note.slice(0, 100) : ''}`);
@@ -599,7 +607,16 @@ router.delete('/admin/providers/:id', auth, only(...SENIOR), async (req, res) =>
   res.json({ ok: true });
 });
 
-// ---- team logins (Top-Level Admins only)
+// ---- team logins. Super Admin manages every login; an Admin manages Operations Managers and Staff only.
+const superExists = async () => !!(await Staff.exists({ role: 'superadmin', active: true }));
+const liveTopCount = (except) => Staff.countDocuments({ role: { $in: ['superadmin', 'admin'] }, active: true, ...(except ? { _id: { $ne: except } } : {}) });
+const liveSuperCount = (except) => Staff.countDocuments({ role: 'superadmin', active: true, ...(except ? { _id: { $ne: except } } : {}) });
+// Would removing, demoting or switching off this login leave the business without a top login?
+async function lastTopGuard(s) {
+  if (s.role === 'superadmin' && s.active && !(await liveSuperCount(s._id)) ) return 'There must always be at least one active Super Admin.';
+  if (['superadmin', 'admin'].includes(s.role) && s.active && !(await liveTopCount(s._id))) return 'There must always be at least one active Super Admin or Admin.';
+  return '';
+}
 router.get('/admin/staff', auth, only('admin'), async (_req, res) => res.json(await Staff.find().sort('createdAt')));
 router.post('/admin/staff', auth, only('admin'), async (req, res) => {
   const { name, email, password, role } = req.body || {};
@@ -607,6 +624,7 @@ router.post('/admin/staff', auth, only('admin'), async (req, res) => {
   if (!str(name, 80)) errors.name = 'Enter a name';
   if (!/^\S+@\S+\.\S+$/.test(str(email, 120))) errors.email = 'Enter a valid email';
   if (!STAFF_ROLES.includes(role)) errors.role = 'Choose an access level';
+  else if (!canManage(req.staff.role, role, await superExists())) errors.role = 'Only a Super Admin can add that access level.';
   if (typeof password !== 'string' || password.length < 8) errors.password = 'Use at least 8 characters';
   if (!errors.email && (await Staff.exists({ email: email.toLowerCase().trim() }))) errors.email = 'That email already has a login';
   if (Object.keys(errors).length) return res.status(400).json({ errors });
@@ -618,9 +636,18 @@ router.patch('/admin/staff/:id', auth, only('admin'), async (req, res) => {
   const s = validId(req.params.id) && (await Staff.findById(req.params.id));
   if (!s) return res.status(404).json({ error: 'Not found' });
   const { name, role, active, password } = req.body || {};
-  const admins = await Staff.countDocuments({ role: 'admin', active: true, _id: { $ne: s._id } });
-  if (((role && role !== 'admin') || active === false) && s.role === 'admin' && !admins) return res.status(400).json({ error: 'There must always be at least one active Top-Level Admin.' });
-  if (String(s._id) === String(req.staff.id) && active === false) return res.status(400).json({ error: 'You cannot switch off your own login.' });
+  const self = String(s._id) === String(req.staff.id);
+  const sup = await superExists();
+  // Everyone may change their own name and password; nobody may change their own level or switch themselves off
+  if (self && ((role && role !== s.role) || typeof active === 'boolean')) return res.status(400).json({ error: self && active === false ? 'You cannot switch off your own login.' : 'You cannot change your own access level. Ask a Super Admin.' });
+  if (!self && !canManage(req.staff.role, s.role, sup)) return res.status(403).json({ error: 'Only a Super Admin can change that login.' });
+  if (role && role !== s.role) {
+    if (!STAFF_ROLES.includes(role)) return res.status(400).json({ error: 'Choose an access level' });
+    if (!canManage(req.staff.role, role, sup)) return res.status(403).json({ error: 'Only a Super Admin can give that access level.' });
+  }
+  const demote = role && role !== s.role && !['superadmin'].includes(role) && s.role === 'superadmin';
+  const demoteTop = role && role !== s.role && !['superadmin', 'admin'].includes(role) && ['superadmin', 'admin'].includes(s.role);
+  if (demote || demoteTop || active === false) { const g = await lastTopGuard(s); if (g && (active === false || demote || demoteTop)) return res.status(400).json({ error: g }); }
   if (name) s.name = str(name, 80);
   if (STAFF_ROLES.includes(role)) s.role = role;
   if (typeof active === 'boolean') s.active = active;
@@ -628,6 +655,16 @@ router.patch('/admin/staff/:id', auth, only('admin'), async (req, res) => {
   await s.save();
   await audit(req, password ? 'Reset staff password' : 'Changed staff login', s.name, `${s.role}${s.active ? '' : ', switched off'}`);
   res.json(await Staff.findById(s._id));
+});
+router.delete('/admin/staff/:id', auth, only('admin'), async (req, res) => {
+  const s = validId(req.params.id) && (await Staff.findById(req.params.id));
+  if (!s) return res.status(404).json({ error: 'Not found' });
+  if (String(s._id) === String(req.staff.id)) return res.status(400).json({ error: 'You cannot delete your own login.' });
+  if (!canManage(req.staff.role, s.role, await superExists())) return res.status(403).json({ error: 'Only a Super Admin can delete that login.' });
+  const g = await lastTopGuard(s); if (g) return res.status(400).json({ error: g });
+  await Staff.deleteOne({ _id: s._id });
+  await audit(req, 'Deleted staff login', s.name, s.role);
+  res.json({ ok: true });
 });
 
 // ---- activity history
@@ -655,7 +692,7 @@ const sendCsv = (res, name, rows) => {
 };
 router.get('/admin/export/:what', auth, async (req, res) => {
   const { what } = req.params;
-  if (what === 'payments' ? req.staff.role !== 'admin' : !SENIOR.includes(req.staff.role)) return res.status(403).json({ error: 'Your access level cannot download this.' });
+  if (what === 'payments' ? !isTop(req.staff.role) : !SENIOR.includes(req.staff.role)) return res.status(403).json({ error: 'Your access level cannot download this.' });
   if (what === 'requests') {
     const list = await Request.find({ status: { $ne: 'awaiting_payment' } }).populate('matchedProvider', 'fullName businessName').sort('-createdAt').lean();
     return sendCsv(res, 'qcz-requests', [['Date', 'Client', 'Phone', 'Town', 'Area', 'Line', 'Service', 'Qty', 'Details', 'Status', 'Booking', 'Provider', 'Credit issued'],

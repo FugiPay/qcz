@@ -60,7 +60,7 @@ router.get('/faq', async (_req, res) => {
   res.json(list.map((f) => ({ id: f._id, tab: f.tab, q: f.q, a: f.a })));
 });
 
-// ---------- FAQ editor (Top-Level Admin)
+// ---------- FAQ editor (Admin)
 router.get('/admin/faq', auth, only(...SENIOR), async (_req, res) => res.json(await FaqItem.find().sort({ order: 1, createdAt: 1 })));
 router.post('/admin/faq', auth, only('admin'), async (req, res) => {
   const b = req.body || {};
@@ -140,7 +140,7 @@ router.post('/admin/payments/recheck', auth, only(...SENIOR), async (req, res) =
   res.json({ ...r, stillPending: stuck, message: r.completed ? `${r.completed} payment(s) were confirmed and added.` : stuck ? `${stuck} payment(s) are still waiting for the customer to finish paying.` : 'No pending payments.' });
 });
 
-// Reset Money to zero (Top-Level Admin). Starts counting afresh from now. Optionally also clears test wallets and credits.
+// Reset Money to zero (Admin). Starts counting afresh from now. Optionally also clears test wallets and credits.
 router.post('/admin/money/reset', auth, only('admin'), async (req, res) => {
   if (String(req.body?.confirm || '').trim().toUpperCase() !== 'RESET') return res.status(400).json({ error: 'Type RESET to confirm.' });
   let wallets = 0; let credits = 0;
@@ -253,7 +253,7 @@ router.post('/admin/requests/:id/refund', auth, only(...SENIOR), async (req, res
   if (await Approval.findOne({ type: 'cash_refund', 'payload.requestId': String(r._id), status: 'pending' })) return res.status(409).json({ error: 'A refund for this request is already waiting for approval.' });
   const a = await Approval.create({ type: 'cash_refund', summary: `Refund ${K(r.bookingFee)} to ${r.fullName} (${r.phone}), ${r.service}`, reason, payload: { requestId: String(r._id) }, requestedBy: who(req) });
   await audit(req, 'Requested K5 refund', r.fullName, reason);
-  res.status(202).json({ pending: true, approval: a._id, message: 'Refund requested. A different Top-Level Admin or the Operations Manager must approve it before it counts.' });
+  res.status(202).json({ pending: true, approval: a._id, message: 'Refund requested. A different Admin or the Operations Manager must approve it before it counts.' });
 });
 
 // ---------- Needs Attention
@@ -389,7 +389,7 @@ router.post('/admin/treasury/sweep', auth, only(...SENIOR), async (req, res) => 
   if (reason.length < 5) return res.status(400).json({ error: 'Write a short reason (for the audit log).' });
   const a = await Approval.create({ type: 'sweep', summary: `Move ${K(amount)} of earned fees to the operating account`, reason, payload: { amount }, requestedBy: who(req) });
   await audit(req, 'Requested sweep', '', `${K(amount)}: ${reason}`);
-  res.status(202).json({ pending: true, approval: a._id, message: 'Sweep requested. A different Top-Level Admin or the Operations Manager must approve it.' });
+  res.status(202).json({ pending: true, approval: a._id, message: 'Sweep requested. A different Admin or the Operations Manager must approve it.' });
 });
 
 export default router;

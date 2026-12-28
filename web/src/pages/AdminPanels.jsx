@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { api, money } from '../api.js';
+import { api, money, saveBlob } from '../api.js';
 
 const fmt = (d) => new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ', ' + new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const today = () => new Date(Date.now() + 2 * 3600e3).toISOString().slice(0, 10); // Lusaka is UTC+2
@@ -84,35 +84,77 @@ export function Performance({ token, senior, catName }) {
 
 // ---------------------------------------------------------------- Money & Ledger
 function csvDownload(name, rows) {
-  const esc = (v) => `"${String(v ?? '').replaceAll('"', '""')}"`;
-  const blob = new Blob([rows.map((r) => r.map(esc).join(',')).join('\n')], { type: 'text/csv' });
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); URL.revokeObjectURL(a.href);
+  const esc = (v) => { const t = String(v ?? ''); return `"${(/^[=+\-@]/.test(t) ? "'" + t : t).replaceAll('"', '""')}"`; };
+  saveBlob(new Blob(['\ufeff' + rows.map((r) => r.map(esc).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }), name);
 }
-export function Money({ token }) {
+export function Money({ token, isAdmin }) {
   const [period, setPeriod] = useState('day');
   const [date, setDate] = useState(today());
-  const [d, setD] = useState(null); const [err, setErr] = useState('');
-  useEffect(() => { api.money(token, period, period === 'all' ? '' : date).then((x) => { setD(x); setErr(''); }).catch((e) => setErr(e.message)); }, [token, period, date]);
+  const [d, setD] = useState(null); const [err, setErr] = useState(''); const [msg, setMsg] = useState('');
+  const [reset, setReset] = useState(false); const [word, setWord] = useState(''); const [clear, setClear] = useState(false);
+  const load = useCallback(() => api.money(token, period, period === 'all' ? '' : date).then((x) => { setD(x); setErr(''); }).catch((e) => setErr(e.message)), [token, period, date]);
+  useEffect(() => { load(); }, [load]);
+  const recheck = async () => { try { setErr(''); const r = await api.recheckPayments(token); setMsg(r.message); await load(); } catch (e) { setErr(e.message); } };
+  const doReset = async () => { try { setErr(''); const r = await api.resetMoney(token, { confirm: word, clearBalances: clear }); setMsg(r.message); setReset(false); setWord(''); setClear(false); await load(); } catch (e) { setErr(e.message); } };
   const tiles = d && [
-    ['Booking fees earned', d.bookingFeesEarned], ['Lead fees earned', d.leadFeesEarned], ['Provider top-ups & bundles', d.topups],
-    ['Cash refunds', d.cashRefunds], ['Provider wallets held', d.walletsHeld], ['Client credits owed', d.creditsOwed],
+    ['Booking fees earned', d.bookingFeesEarned], ['Lead fees earned', d.leadFeesEarned], ['Provider top-ups & bundles', d.topups], ['Cash refunds', d.cashRefunds],
   ];
+  const f = d?.flow;
   return (
     <div>
       <div className="seg">{[['day', 'Daily'], ['month', 'Monthly'], ['all', 'All-time']].map(([k, l]) => <button key={k} className={period === k ? 'on' : ''} onClick={() => setPeriod(k)}>{l}</button>)}</div>
       {period !== 'all' && <input type="date" className="datepick" value={date} max={today()} onChange={(e) => e.target.value && setDate(e.target.value)} />}
-      {err && <p className="error">{err}</p>}
+      {err && <p className="error">{err}</p>}{msg && <p className="note">{msg}</p>}
       {d && (<>
-        <p className="muted">{d.period}</p>
+        <p className="muted">Showing: <b>{d.period}</b>. Every number below follows this same selection.{d.since ? ` Counting from the last reset (${fmt(d.since)}).` : ''}</p>
         <div className="stats four">{tiles.map(([l, n]) => <div key={l} className="stat ok"><span className="stat-n">{money(n)}</span><span>{l}</span></div>)}</div>
-        <details className="how-adds"><summary>How do these add up?</summary>
-          <ul>
-            <li><b>Booking fees earned</b> = booking fees received {money(d.bookingGross)} − credits issued {money(d.creditsIssued)} + credits used − cash refunds {money(d.cashRefunds)}.</li>
-            <li><b>Lead fees earned</b> = lead fees charged − lead refunds.</li>
-            <li>Provider top-ups are <b>float</b> held for providers, not income. Only lead fees taken from them are earned.</li>
-            <li>Wallets held {money(d.walletsHeld)} and credits owed {money(d.creditsOwed)} are money QCZ owes back as service.</li>
+
+        <details className="how-adds math"><summary>How do these add up? Show the math</summary>
+          <h5>1. Cash coming in</h5>
+          <ul className="mathrows">
+            <li><span>Booking fees received</span><b>{money(f.cashIn.bookingFees)}</b></li>
+            <li><span>+ Provider wallet top-ups</span><b>{money(f.cashIn.topups)}</b></li>
+            <li><span>+ Bundles sold</span><b>{money(f.cashIn.bundles)}</b></li>
+            <li className="sum"><span>= Cash coming in</span><b>{money(f.cashIn.total)}</b></li>
           </ul>
+          <h5>2. Less: where it goes (not QCZ income)</h5>
+          <ul className="mathrows">
+            <li><span>Provider float held (top-ups and bundles less lead fees taken)</span><b>{money(f.out.providerFloat)}</b></li>
+            <li><span>+ Client credits owed (issued less used)</span><b>{money(f.out.clientCredits)}</b></li>
+            <li><span>+ Cash refunds paid</span><b>{money(f.out.cashRefunds)}</b></li>
+            <li><span>+ Gateway fees QCZ paid{d.gatewayPayer === 'client' ? ' (clients pay these, so K0)' : ''}</span><b>{money(f.out.gatewayFees)}</b></li>
+            <li className="sum"><span>= Total set aside or paid out</span><b>{money(f.out.total)}</b></li>
+          </ul>
+          <h5>3. QCZ net earned income</h5>
+          <ul className="mathrows">
+            <li><span>Net booking fees (after credits and refunds)</span><b>{money(f.net.bookingFees)}</b></li>
+            <li><span>+ Net lead &amp; bundle fees (after lead refunds)</span><b>{money(f.net.leadAndBundle)}</b></li>
+            <li><span>− Gateway fees</span><b>{money(f.net.gatewayFees)}</b></li>
+            <li className="sum"><span>= QCZ net earned</span><b>{money(f.net.total)}</b></li>
+          </ul>
+          <p className="hint">Check: cash coming in {money(f.cashIn.total)} − set aside or paid out {money(f.out.total)} = net earned {money(f.net.total)}.{f.gatewayFeesPaidByClients ? ` Gateway fees paid by clients on top (passed straight to Flutterwave, not QCZ money): ${money(f.gatewayFeesPaidByClients)}.` : ''}</p>
         </details>
+
+        <div className="stats two">
+          <div className="stat warn live"><span className="live-pill">Live all-time balance</span><span className="stat-n">{money(d.walletsHeld)}</span><span>Provider wallets held</span></div>
+          <div className="stat warn live"><span className="live-pill">Live all-time balance</span><span className="stat-n">{money(d.creditsOwed)}</span><span>Client credits owed</span></div>
+        </div>
+        <p className="hint">The two amber cards always show what is held right now. They do not change with Daily, Monthly or All-time.</p>
+
+        <div className="row-actions">
+          <button className="btn btn-sm btn-light" onClick={recheck}>Re-check pending payments</button>
+          {isAdmin && <button className="btn btn-sm btn-light" onClick={() => setReset(!reset)}>Reset Money to zero…</button>}
+        </div>
+        {reset && (
+          <div className="note bad-note">
+            <strong>Reset Money to zero</strong>
+            <p>All Money, Ledger and Treasury figures start again from zero, from this moment. Nothing is deleted: requests, providers and payment records stay safe, and the CSV export still has everything.</p>
+            <label className="check"><input type="checkbox" checked={clear} onChange={(e) => setClear(e.target.checked)} /><span>Also set every provider wallet, bundle and client credit to K0 (only for clearing test data before launch)</span></label>
+            <input placeholder="Type RESET to confirm" value={word} onChange={(e) => setWord(e.target.value)} />
+            <button className="btn btn-sm" disabled={word.trim().toUpperCase() !== 'RESET'} onClick={doReset}>Reset now</button>
+          </div>
+        )}
+
         <div className="result-bar"><span>{d.transactions.length} transactions</span>
           <button className="link-btn" onClick={() => csvDownload(`qcz-ledger-${period}-${date}.csv`, [['Date', 'Type', 'Who', 'Detail', 'Method', 'Amount'], ...d.transactions.map((t) => [new Date(t.at).toISOString(), t.label, t.who, t.detail, t.method || '', t.amount])])}>Export CSV</button></div>
         <ul className="ledger tx">{d.transactions.map((t) => (
@@ -173,31 +215,73 @@ export function PaySettings({ token, isAdmin, onSaved }) {
   useEffect(() => { api.settings(token).then(setS).catch((e) => setErr(e.message)); }, [token]);
   if (!s) return <p className="muted">{err || 'Loading…'}</p>;
   const net = (k, field, v) => setS({ ...s, ussd: { ...s.ussd, networks: { ...s.ussd.networks, [k]: { ...s.ussd.networks[k], [field]: v } } } });
-  async function save() {
-    if (String(s.bookingFee).trim() === '') { setErr('Type the booking fee. Use 0 only if you want requests to be free.'); return; }
-    try { setErr(''); const r = await api.saveSettings(token, { bookingFee: Number(s.bookingFee), ussd: s.ussd, gatewayFeePct: Number(s.gatewayFeePct) }); setS(r); setOk('Saved. The new fee shows on the public site within a minute.'); onSaved?.(); } catch (e) { setErr(e.message); setOk(''); }
+  const c = s.contact;
+  const setC = (patch) => setS({ ...s, contact: { ...c, ...patch } });
+  const setPhone = (i, patch) => setC({ phones: c.phones.map((p, k) => (k === i ? { ...p, ...patch } : p)) });
+  async function send(body, done) {
+    try { setErr(''); setOk(''); const r = await api.saveSettings(token, body); setS(r); setOk(done); onSaved?.(); } catch (e) { setErr(e.message); }
   }
+  const saveFee = () => {
+    if (String(s.bookingFee).trim() === '') { setErr('Type the booking fee. Use 0 only if you want requests to be free.'); return; }
+    send({ bookingFee: Number(s.bookingFee), ussd: s.ussd, gatewayFeePct: Number(s.gatewayFeePct), gatewayPayer: s.gatewayPayer }, 'Saved. The new settings show on the public site within a minute.');
+  };
+  const saveContact = () => send({ contact: s.contact }, 'Contact and MoMo details saved. They show on the public site within a minute.');
   const NAMES = { mtn: 'MTN', airtel: 'Airtel', zamtel: 'Zamtel' };
   return (
     <div>
+      <h4>Contact numbers, email and MoMo number</h4>
+      <p className="hint">These appear on the public site and the apps. Add, change or remove a number or the email, then press Save contact details.</p>
+      <div className="note">
+        <strong>Contact numbers (calls and WhatsApp)</strong>
+        {c.phones.map((p, i) => (
+          <div key={p.id || i} className="contact-row">
+            <div className="row2"><input disabled={!isAdmin} placeholder="Label, e.g. Dispatch desk" value={p.label} onChange={(e) => setPhone(i, { label: e.target.value })} /><input disabled={!isAdmin} inputMode="tel" placeholder="097X XXX XXX" value={p.number} onChange={(e) => setPhone(i, { number: e.target.value })} /></div>
+            <div className="row-actions">
+              <label className="check"><input type="checkbox" disabled={!isAdmin} checked={p.call !== false} onChange={(e) => setPhone(i, { call: e.target.checked })} /><span>Calls</span></label>
+              <label className="check"><input type="checkbox" disabled={!isAdmin} checked={p.whatsapp !== false} onChange={(e) => setPhone(i, { whatsapp: e.target.checked })} /><span>WhatsApp</span></label>
+              {isAdmin && <button type="button" className="link-danger" onClick={() => setC({ phones: c.phones.filter((_, k) => k !== i) })}>Remove</button>}
+            </div>
+          </div>
+        ))}
+        {!c.phones.length && <p className="hint">No contact numbers yet. The Call and WhatsApp buttons are hidden until you add one.</p>}
+        {isAdmin && <button type="button" className="btn btn-sm btn-light" onClick={() => setC({ phones: [...c.phones, { id: `n${Date.now().toString(36)}`, label: '', number: '', call: true, whatsapp: true }] })}>+ Add a number</button>}
+      </div>
+      <div className="note">
+        <strong>Official email address</strong>
+        <div className="row2"><input disabled={!isAdmin} type="email" placeholder="Add the official email once it is ready" value={c.email} onChange={(e) => setC({ email: e.target.value })} />{isAdmin && c.email && <button type="button" className="link-danger" onClick={() => setC({ email: '' })}>Remove</button>}</div>
+        <p className="hint">Leave empty to hide it everywhere.</p>
+      </div>
+      <div className="note">
+        <strong>Dedicated MoMo number for all payments</strong>
+        <div className="row2"><input disabled={!isAdmin} inputMode="tel" placeholder="+260575570770" value={c.momo.number} onChange={(e) => setC({ momo: { ...c.momo, number: e.target.value } })} /><input disabled={!isAdmin} placeholder="Registered name (optional)" value={c.momo.name} onChange={(e) => setC({ momo: { ...c.momo, name: e.target.value } })} /></div>
+        <p className="hint">Clients and providers see this number in the USSD steps for MTN, Airtel and Zamtel. A network that has its own number below uses that one instead.</p>
+      </div>
+      {isAdmin && <button className="btn" onClick={saveContact}>Save contact details</button>}
+
       <h4>Booking fee</h4>
       <p className="hint">What every client pays per request. Set K0 for a free promotion (requests go straight to dispatch). The Terms and Q&amp;A update by themselves.</p>
       <input type="number" min="0" max="500" disabled={!isAdmin} value={s.bookingFee} onChange={(e) => setS({ ...s, bookingFee: e.target.value })} />
-      <h4>Manual payment by USSD (optional)</h4>
-      <p className="hint">Fill in the QCZ merchant number for each network you accept. Networks left blank are hidden from clients and providers. Clients and providers then see these steps and your team confirms payments in Needs Attention.</p>
+
+      <h4>Who pays the Flutterwave gateway fee</h4>
+      <p className="hint">Clients are shown a small processing fee at checkout when this is set to Client. The matching switch is in your Flutterwave dashboard (Settings, Fees: customer pays). The Money screen then counts that fee as a pass-through, not a QCZ cost.</p>
+      <div className="seg">{[['client', 'Client pays (recommended)'], ['qcz', 'QCZ pays']].map(([k, l]) => <button key={k} type="button" disabled={!isAdmin} className={s.gatewayPayer === k ? 'on' : ''} onClick={() => setS({ ...s, gatewayPayer: k })}>{l}</button>)}</div>
+
+      <h4>Manual payment by USSD</h4>
+      <p className="hint">Each network below uses the dedicated MoMo number above unless you type a different number for it. Clients and providers see these steps and your team confirms payments in Needs Attention.</p>
       {Object.keys(NAMES).map((k) => (
         <div key={k} className="note">
           <strong>{NAMES[k]}</strong>
-          <div className="row2"><input disabled={!isAdmin} placeholder="Merchant / MoMo number" value={s.ussd.networks[k].number} onChange={(e) => net(k, 'number', e.target.value)} /><input disabled={!isAdmin} placeholder="Account name shown to payers" value={s.ussd.networks[k].name} onChange={(e) => net(k, 'name', e.target.value)} /></div>
+          <div className="row2"><input disabled={!isAdmin} placeholder={`Leave empty to use ${c.momo.number || 'the dedicated number'}`} value={s.ussd.networks[k].number} onChange={(e) => net(k, 'number', e.target.value)} /><input disabled={!isAdmin} placeholder="Account name shown to payers" value={s.ussd.networks[k].name} onChange={(e) => net(k, 'name', e.target.value)} /></div>
           <textarea disabled={!isAdmin} rows={5} value={s.ussd.networks[k].steps} onChange={(e) => net(k, 'steps', e.target.value)} />
         </div>
       ))}
       <label className="field"><span className="label">Note under the steps</span><textarea disabled={!isAdmin} rows={2} value={s.ussd.note} onChange={(e) => setS({ ...s, ussd: { ...s.ussd, note: e.target.value } })} /></label>
-      <h4>Estimated gateway fee (for the Treasury only)</h4>
-      <p className="hint">Percent Flutterwave keeps from each online payment. It only affects the Treasury estimate. Check your Flutterwave statement and adjust.</p>
+
+      <h4>Estimated gateway fee (older payments only)</h4>
+      <p className="hint">New online payments record Flutterwave's real fee. This percent is only used to estimate the fee on older payments that have none recorded.</p>
       <input type="number" min="0" max="20" step="0.1" disabled={!isAdmin} value={s.gatewayFeePct} onChange={(e) => setS({ ...s, gatewayFeePct: e.target.value })} />
       {err && <p className="error">{err}</p>}{ok && <p className="note">{ok}</p>}
-      {isAdmin ? <button className="btn" onClick={save}>Save payment settings</button> : <p className="hint">Only the Top-Level Admin can change these.</p>}
+      {isAdmin ? <button className="btn" onClick={saveFee}>Save payment settings</button> : <p className="hint">Only an Admin can change these.</p>}
     </div>
   );
 }

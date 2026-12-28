@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 
-// QCZ team logins. admin = full access, manager = Operations Manager, dispatcher = Staff / Dispatcher.
-export const STAFF_ROLES = ['admin', 'manager', 'dispatcher'];
+// QCZ team logins. superadmin = owner level (manages every login), admin = full access, manager = Operations Manager, dispatcher = Staff / Dispatcher.
+export const STAFF_ROLES = ['superadmin', 'admin', 'manager', 'dispatcher'];
 
 const schema = new mongoose.Schema(
   {

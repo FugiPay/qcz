@@ -31,8 +31,8 @@ export const Success = ({ message, onAgain, again = 'Submit another' }) => (
 export function Logo() {
   const [ok, setOk] = useState(true);
   return ok
-    ? <><img src="/logo.png" alt="" className="logo-img" onError={() => setOk(false)} /><span className="brand-text">Quick Connect <b>Zambia</b></span></>
-    : <><span className="logo">Q</span><span className="brand-text">Quick Connect <b>Zambia</b></span></>;
+    ? <><img src="/logo.png" alt="" className="logo-img" onError={() => setOk(false)} /><span className="brand-text">Quick Connect <b>Zambia</b><small className="tagline">Your link to verified service providers</small></span></>
+    : <><span className="logo">Q</span><span className="brand-text">Quick Connect <b>Zambia</b><small className="tagline">Your link to verified service providers</small></span></>;
 }
 
 // Shown Friday 14:00 to Saturday 18:00 (Zambia time)
@@ -112,11 +112,11 @@ export function PhotoInput({ label, hint, error, value, onChange, multiple = fal
       {hint && <span className="hint">{hint}</span>}
       <div className="photos">
         {list.map((u, i) => (
-          <div key={i} className="photo"><img src={u} alt="" /><button type="button" onClick={() => remove(i)} aria-label="Remove photo">×</button></div>
+          <div key={i} className="photo">{String(u).startsWith('data:application/pdf') ? <span className="pdf-tile">PDF</span> : <img src={u} alt="" />}<button type="button" onClick={() => remove(i)} aria-label="Remove photo">×</button></div>
         ))}
         {(multiple ? list.length < max : !list.length) && (
           <label className="photo add">
-            <input type="file" accept="image/*" multiple={multiple} capture={capture} onChange={pick} hidden />
+            <input type="file" accept="image/*,application/pdf" multiple={multiple} onChange={pick} hidden />
             <span>{busy ? '…' : '＋'}</span><small>{list.length ? 'Add another' : 'Add photo'}</small>
           </label>
         )}
@@ -151,7 +151,7 @@ export function Outage({ compact = false }) {
       <strong>We are updating Quick Connect Zambia right now.</strong>
       <p>You can still book. Tap the button, fill in the short message that opens in WhatsApp, and our dispatch desk will connect you with a provider. Please try the website again in a few minutes.</p>
       <a className="btn btn-wa btn-lg" href={href} target="_blank" rel="noreferrer">💬 Book via WhatsApp</a>
-      <small>Or call <a href="tel:0976392848">0976 392 848</a>. The K5 booking fee is arranged with our team.</small>
+      <small>Or call <a href="tel:0976392848">0976 392 848</a>. The K5 booking fee is arranged with our team. Site not loading on your phone? <a href="#check">Test my connection</a>.</small>
     </div>
   );
 }

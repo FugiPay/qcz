@@ -51,7 +51,7 @@ function ProviderModal({ provider, meta, token, onClose, onChanged }) {
   const slot = (s) => kyc?.filter((f) => f.slot === s) || [];
   const del = (id) => window.confirm('Delete this document?') && run(async () => { await api.delKyc(token, id); await loadKyc(); });
   const upload = () => run(async () => { await api.uploadKyc(token, p._id, up); setUp({ nrcFront: '', nrcBack: '', selfie: '', proof: [] }); await loadKyc(); });
-  const Img = ({ f }) => <div className="kyc-img"><a href={f.dataUrl} target="_blank" rel="noreferrer"><img src={f.dataUrl} alt={slotName[f.slot] || f.slot} /></a><button className="link-danger" onClick={() => del(f.id)}>Delete</button></div>;
+  const Img = ({ f }) => <div className="kyc-img"><a href={f.dataUrl} target="_blank" rel="noreferrer">{f.dataUrl.startsWith('data:application/pdf') ? <span className="pdf-tile">PDF</span> : <img src={f.dataUrl} alt={slotName[f.slot] || f.slot} />}</a><button className="link-danger" onClick={() => del(f.id)}>Delete</button></div>;
   const logs = [...(p.strikeLog || [])].reverse();
 
   return (
@@ -228,7 +228,7 @@ function LineCard({ line, token, onSaved, onErr, canEdit }) {
   return (
     <article className="card line-card">
       <div className="admin-head"><h3>{line.icon} {line.name} {!line.active && <span className="pill">Hidden</span>}</h3><button className="btn btn-light btn-sm" onClick={() => setOpen(!open)}>{open ? 'Hide details' : 'Edit'}</button></div>
-      {!canEdit && <p className="hint">Only a Top-Level Admin can change prices.</p>}
+      {!canEdit && <p className="hint">Only an Admin can change prices.</p>}
       <fieldset disabled={!canEdit} className="plain">
       <div className="row3">
         <label>Lead price (K)<input type="number" min="0" value={v.leadPrice} onChange={(e) => setV({ ...v, leadPrice: e.target.value })} /></label>
@@ -298,7 +298,7 @@ function TownsTab({ token, reloadMeta, canEdit }) {
     <div className="card">
       {err && <p className="error">{err}</p>}
       <p className="muted">Active towns take client requests. Coming Soon towns let providers register and upload ID early, but clients cannot request there yet. Hidden towns disappear from the whole public site. Local areas show as suggestions in the forms.</p>
-      {!canEdit && <p className="hint">Only a Top-Level Admin can change towns.</p>}
+      {!canEdit && <p className="hint">Only an Admin can change towns.</p>}
       <fieldset disabled={!canEdit} className="plain">
       <div className="rows">
         {towns.map((t) => (
@@ -328,13 +328,23 @@ function TownsTab({ token, reloadMeta, canEdit }) {
 }
 
 // ---------- team logins
-const ROLE_NAMES = { admin: 'Top-Level Admin', manager: 'Operations Manager', dispatcher: 'Staff / Dispatcher' };
+const ROLE_NAMES = { superadmin: 'Super Admin', admin: 'Admin', manager: 'Operations Manager', dispatcher: 'Staff / Dispatcher' };
 function TeamTab({ token, me }) {
   const [list, setList] = useState([]); const [err, setErr] = useState('');
   const [f, setF] = useState({ name: '', email: '', password: '', role: 'dispatcher' }); const [errs, setErrs] = useState({});
   const load = useCallback(() => api.staff(token).then(setList).catch((e) => setErr(e.message)), [token]);
   useEffect(() => { load(); }, [load]);
+  const iAmSuper = me?.role === 'superadmin';
+  const superExists = list.some((x) => x.role === 'superadmin' && x.active);
+  // Super Admin manages every login. An Admin manages Operations Managers and Staff (and everything until a Super Admin exists).
+  const canManage = (role) => iAmSuper || ['manager', 'dispatcher'].includes(role) || !superExists;
+  const levels = Object.entries(ROLE_NAMES).filter(([k]) => canManage(k));
+  const isMe = (s) => s.email && me?.email && s.email === me.email;
   const upd = async (s, body) => { try { setErr(''); const d = await api.patchStaff(token, s._id, body); setList((l) => l.map((x) => (x._id === d._id ? d : x))); } catch (e) { setErr(e.message); } };
+  const remove = async (s) => {
+    if (!window.confirm(`Delete the login for ${s.name} (${s.email})? This cannot be undone. Their past activity stays in the log. To keep the login but block it, use "Switch off" instead.`)) return;
+    try { setErr(''); await api.deleteStaff(token, s._id); setList((l) => l.filter((x) => x._id !== s._id)); } catch (e) { setErr(e.message); }
+  };
   async function add(e) {
     e.preventDefault(); setErrs({}); setErr('');
     try { const d = await api.addStaff(token, f); setList([...list, d]); setF({ name: '', email: '', password: '', role: 'dispatcher' }); } catch (e2) { setErrs(e2.errors || {}); setErr(e2.errors ? '' : e2.message); }
@@ -343,19 +353,23 @@ function TeamTab({ token, me }) {
     <div>
       {err && <p className="error">{err}</p>}
       <div className="card">
-        <p className="muted">Access levels: <b>Top-Level Admin</b> (everything, including prices, towns, money totals and staff logins), <b>Operations Manager</b> (ID checks, strikes, wallet top-ups, K5 credits, banner; cannot change prices or admins), <b>Staff / Dispatcher</b> (view requests, update status, match jobs; no prices, wallets, ID photos or company money).</p>
+        <p className="muted"><b>Super Admin</b>: the owner level. Creates, edits, switches off and deletes every login (Admins, Operations Managers and Staff), and cannot be changed by an Admin. <b>Admin</b>: runs daily operations, prices, towns, money totals and payment settings, and manages Operations Managers and Staff logins. <b>Operations Manager</b>: ID checks, strikes, wallet top-ups, K5 credits, banner; cannot change prices or logins. <b>Staff / Dispatcher</b>: view requests, update status, match jobs; no prices, wallets, ID photos or company money.</p>
         <div className="rows">
-          {list.map((s) => (
-            <div key={s._id} className="town-row team-row">
-              <strong>{s.name}<small className="muted"> {s.email}</small></strong>
-              <select value={s.role} onChange={(e) => upd(s, { role: e.target.value })}>{Object.entries(ROLE_NAMES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-              <span className={`pill ${s.active ? 'pill-ok' : ''}`}>{s.active ? 'Active' : 'Switched off'}</span>
-              <div className="row-actions">
-                <button className="btn btn-sm btn-light" onClick={() => { const p = window.prompt(`New password for ${s.name} (at least 8 characters)`); if (p) upd(s, { password: p }); }}>Reset password</button>
-                <button className="link-danger" onClick={() => upd(s, { active: !s.active })}>{s.active ? 'Switch off' : 'Switch on'}</button>
+          {list.map((s) => {
+            const mine = canManage(s.role) && !isMe(s);
+            return (
+              <div key={s._id} className="town-row team-row">
+                <strong>{s.name}<small className="muted"> {s.email}{isMe(s) ? ' (you)' : ''}</small></strong>
+                {mine ? <select value={s.role} onChange={(e) => upd(s, { role: e.target.value })}>{levels.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select> : <span className="pill">{ROLE_NAMES[s.role] || s.role}</span>}
+                <span className={`pill ${s.active ? 'pill-ok' : ''}`}>{s.active ? 'Active' : 'Switched off'}</span>
+                <div className="row-actions">
+                  {(mine || isMe(s)) && <button className="btn btn-sm btn-light" onClick={() => { const p = window.prompt(`New password for ${s.name} (at least 8 characters)`); if (p) upd(s, { password: p }); }}>Reset password</button>}
+                  {mine && <button className="link-danger" onClick={() => upd(s, { active: !s.active })}>{s.active ? 'Switch off' : 'Switch on'}</button>}
+                  {mine && <button className="link-danger" onClick={() => remove(s)}>Delete</button>}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
       <form className="card modal-form" onSubmit={add}>
@@ -363,7 +377,7 @@ function TeamTab({ token, me }) {
         <label>Name<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />{errs.name && <span className="error">{errs.name}</span>}</label>
         <label>Email (their login)<input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />{errs.email && <span className="error">{errs.email}</span>}</label>
         <label>Temporary password<input type="text" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />{errs.password && <span className="error">{errs.password}</span>}</label>
-        <label>Access level<select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}>{Object.entries(ROLE_NAMES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+        <label>Access level<select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}>{levels.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>{errs.role && <span className="error">{errs.role}</span>}</label>
         <button className="btn">Add team member</button>
       </form>
     </div>
@@ -391,15 +405,43 @@ function friendlyDetail(r) {
   } catch { return ''; }
 }
 function ActivityTab({ token }) {
+  const [view, setView] = useState('activity');
   const [rows, setRows] = useState([]); const [staff, setStaff] = useState([]); const [who, setWho] = useState(''); const [err, setErr] = useState('');
   useEffect(() => { api.staff(token).then(setStaff).catch(() => {}); }, [token]);
-  useEffect(() => { api.activity(token, who).then(setRows).catch((e) => setErr(e.message)); }, [token, who]);
+  useEffect(() => { if (view === 'activity') api.activity(token, who).then(setRows).catch((e) => setErr(e.message)); }, [token, who, view]);
   return (
     <div className="card">
-      <div className="toolbar"><select value={who} onChange={(e) => setWho(e.target.value)}><option value="">Everyone</option>{staff.map((s) => <option key={s._id} value={s._id}>{s.name}</option>)}</select></div>
+      <div className="seg">{[['activity', 'Activity'], ['shifts', 'Staff shifts']].map(([k, l]) => <button key={k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>{l}</button>)}</div>
+      {view === 'shifts' ? <ShiftsView token={token} /> : (<>
+        <div className="toolbar"><select value={who} onChange={(e) => setWho(e.target.value)}><option value="">Everyone</option>{staff.map((s) => <option key={s._id} value={s._id}>{s.name}</option>)}</select></div>
+        {err && <p className="error">{err}</p>}
+        <ul className="ledger">{rows.map((r) => <li key={r._id}><span>{when(r.at)}</span><span><b>{r.staffName}</b> · {friendlyAction(r)}{friendlyTarget(r)}{friendlyDetail(r) ? ` · ${friendlyDetail(r)}` : ''}</span></li>)}</ul>
+        {!rows.length && !err && <p className="muted">No activity yet.</p>}
+      </>)}
+    </div>
+  );
+}
+
+// Who signed in and out, and when: a simple shift tracker
+const hm = (d) => new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const dayName = (d) => new Date(d).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+const dur = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`);
+function ShiftsView({ token }) {
+  const [date, setDate] = useState(''); const [rows, setRows] = useState(null); const [err, setErr] = useState('');
+  useEffect(() => { setRows(null); api.shifts(token, date).then((r) => { setRows(r); setErr(''); }).catch((e) => setErr(e.message)); }, [token, date]);
+  return (
+    <div>
+      <div className="toolbar"><input type="date" className="datepick" value={date} max={new Date(Date.now() + 2 * 36e5).toISOString().slice(0, 10)} onChange={(e) => setDate(e.target.value)} />{date && <button className="link-btn" onClick={() => setDate('')}>Show latest</button>}</div>
+      <p className="hint">Each line is one sign-in: the staff member's name, when they signed in, and when they signed out. A shift that was never signed out ends by itself after 12 hours.</p>
       {err && <p className="error">{err}</p>}
-      <ul className="ledger">{rows.map((r) => <li key={r._id}><span>{when(r.at)}</span><span><b>{r.staffName}</b> · {friendlyAction(r)}{friendlyTarget(r)}{friendlyDetail(r) ? ` · ${friendlyDetail(r)}` : ''}</span></li>)}</ul>
-      {!rows.length && !err && <p className="muted">No activity yet.</p>}
+      {!rows && !err && <p className="muted">Loading…</p>}
+      <ul className="ledger shifts">{(rows || []).map((x) => (
+        <li key={x.id}>
+          <span><b>{x.name}</b><small> · {ROLE_NAMES[x.role] || x.role}</small></span>
+          <span>{dayName(x.loginAt)}: in <b>{hm(x.loginAt)}</b> · out <b>{x.logoutAt ? hm(x.logoutAt) : '…'}</b><small> · {dur(x.minutes)} · {x.how}</small></span>
+        </li>
+      ))}</ul>
+      {rows && !rows.length && <p className="muted">No sign-ins {date ? 'on this day' : 'yet'}.</p>}
     </div>
   );
 }
@@ -409,10 +451,11 @@ function SettingsTab({ token, isAdmin }) {
   const [b, setB] = useState({ on: false, text: '' }); const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
   useEffect(() => { api.banner(token).then(setB).catch((e) => setErr(e.message)); }, [token]);
   const save = async () => { try { setErr(''); setB(await api.saveBanner(token, b)); setMsg('Saved. The public homepage now shows this.'); } catch (e) { setErr(e.message); } };
-  const dl = async (what) => { try { setErr(''); await api.download(token, what); } catch (e) { setErr(e.message); } };
+  const dl = async (what) => { try { setErr(''); setMsg(''); await api.download(token, what); setMsg('Download started. Check your Downloads folder.'); } catch (e) { setErr(e.message); } };
   return (
     <div>
       {err && <p className="error">{err}</p>}
+      {msg && <p className="note">{msg}</p>}
       <div className="card modal-form">
         <h4>Homepage announcement banner</h4>
         <p className="muted">Shows on every public page, above the content. For promos, provider recruitment or notices.</p>
@@ -513,8 +556,8 @@ export default function Admin({ meta, reloadMeta = () => {} }) {
   }, [rows, q, statusFilter, catFilter, cityFilter]);
 
   const role = me?.role || 'dispatcher';
-  const isAdmin = role === 'admin';
-  const senior = role === 'admin' || role === 'manager';
+  const isAdmin = role === 'admin' || role === 'superadmin';
+  const senior = isAdmin || role === 'manager';
 
   if (!token)
     return (
@@ -651,7 +694,7 @@ export default function Admin({ meta, reloadMeta = () => {} }) {
   };
   const catLabel = (id) => catName(id);
   const MANAGE = [['requests', `Requests`, requests.length], ['providers', 'Providers', providers.length], ...(senior ? [['lines', 'Service lines & rates'], ['towns', 'Towns & regions']] : []), ...(isAdmin ? [['team', 'Team & staff']] : []), ...(senior ? [['faq', 'Q&A'], ['pay', 'Payment settings']] : [])];
-  const signOut = () => { sessionStorage.removeItem('qcz_token'); sessionStorage.removeItem('qcz_me'); setToken(''); };
+  const signOut = async () => { try { await api.logout(token); } catch { /* still sign out locally */ } sessionStorage.removeItem('qcz_token'); sessionStorage.removeItem('qcz_me'); setToken(''); };
   const NAV = [['home', '🏠', 'Home'], ['attention', '🔔', 'Attention'], ...(senior ? [['money', '💰', 'Money']] : []), ['manage', '🗂️', 'Manage'], ['more', '⋯', 'More']];
   const attnCount = overdue + count(requests, 'new') + (senior ? count(providers, 'pending') : 0);
 
@@ -689,7 +732,7 @@ export default function Admin({ meta, reloadMeta = () => {} }) {
       {view === 'money' && senior && (
         <section className="dash-sec">
           <div className="seg" style={{ marginBottom: 12 }}><button className={moneyTab === 'ledger' ? 'on' : ''} onClick={() => setMoneyTab('ledger')}>Money &amp; Ledger</button><button className={moneyTab === 'treasury' ? 'on' : ''} onClick={() => setMoneyTab('treasury')}>Treasury &amp; Escrow</button></div>
-          {moneyTab === 'ledger' ? <Money token={token} /> : <Treasury token={token} />}
+          {moneyTab === 'ledger' ? <Money token={token} isAdmin={isAdmin} /> : <Treasury token={token} />}
           {summary?.breakdown && moneyTab === 'ledger' && (() => { const x = summary.breakdown; return (
             <details className="how-adds"><summary>Wallet breakdown</summary><ul>
               <li><b>Provider top-ups {money(summary.providerTopups)}</b> = wallet top-ups {money(x.walletTopups)} + bundles sold {money(x.bundlesSold)}.</li>

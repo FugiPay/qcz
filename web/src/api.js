@@ -1,11 +1,20 @@
 const BASE = import.meta.env.VITE_API_URL || '/api';
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export const API_BASE = BASE;
+
 async function req(path, opts = {}) {
   let res;
-  try {
-    res = await fetch(BASE + path, { ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) } });
-  } catch {
-    throw Object.assign(new Error('Cannot reach the server.'), { down: true });
+  // Reading data is safe to repeat, so a dropped connection (common on weak mobile data) is retried twice. Saving data is never repeated.
+  const tries = (opts.method || 'GET').toUpperCase() === 'GET' ? 3 : 1;
+  for (let i = 0; i < tries; i++) {
+    try {
+      res = await fetch(BASE + path, { ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) } });
+      if (![502, 504].includes(res.status) || i === tries - 1) break;
+    } catch {
+      if (i === tries - 1) throw Object.assign(new Error('Cannot reach the server.'), { down: true });
+    }
+    await sleep(1500 * (i + 1));
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(data.error || 'Request failed'), { errors: data.errors, status: res.status, code: data.code, down: res.status === 503 || res.status === 502 || res.status === 504 });
@@ -18,6 +27,16 @@ const post = send('POST'), patch = send('PATCH'), put = send('PUT');
 const del = (path, t) => req(path, { method: 'DELETE', headers: authH(t) });
 const get = (path, t) => req(path, { headers: authH(t) });
 
+// Saves a file from a Blob. The link must be inside the page and the object URL must outlive the click,
+// otherwise phones and some browsers silently drop the download.
+export function saveBlob(blob, name) {
+  const typed = blob.type ? blob : new Blob([blob], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(typed);
+  const a = document.createElement('a');
+  a.href = url; a.download = name; a.rel = 'noopener'; a.style.display = 'none';
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 4000);
+}
 export const photoUrl = (id) => `${BASE}/photos/${id}`;
 
 export const api = {
@@ -63,6 +82,11 @@ export const api = {
   staff: (t) => get('/admin/staff', t),
   addStaff: (t, b) => post('/admin/staff', t, b),
   patchStaff: (t, id, b) => patch(`/admin/staff/${id}`, t, b),
+  deleteStaff: (t, id) => del(`/admin/staff/${id}`, t),
+  logout: (t) => post('/admin/logout', t, {}),
+  shifts: (t, date) => get('/admin/shifts' + (date ? `?date=${date}` : ''), t),
+  recheckPayments: (t) => post('/admin/payments/recheck', t, {}),
+  resetMoney: (t, b) => post('/admin/money/reset', t, b),
   activity: (t, staff) => get('/admin/activity' + (staff ? `?staff=${staff}` : ''), t),
   banner: (t) => get('/admin/banner', t),
   saveBanner: (t, b) => put('/admin/banner', t, b),
@@ -72,7 +96,7 @@ export const api = {
   download: async (t, what) => {
     const res = await fetch(`${BASE}/admin/export/${what}`, { headers: authH(t) });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Download failed');
-    const a = document.createElement('a'); a.href = URL.createObjectURL(await res.blob()); a.download = `qcz-${what}.csv`; a.click(); URL.revokeObjectURL(a.href);
+    saveBlob(await res.blob(), `qcz-${what}-${new Date().toISOString().slice(0, 10)}.csv`);
   },
   adminRequests: (t) => get('/admin/requests', t),
   adminProviders: (t) => get('/admin/providers', t),
@@ -108,21 +132,29 @@ export const slotName = { nrcFront: 'NRC front', nrcBack: 'NRC back', selfie: 'S
 
 // Shrinks a photo in the browser before upload (phones take 4 MB+ pictures). Returns a JPEG data URL.
 // Camera photos can arrive with an empty file type, rotated by EXIF, or as HEIC, so this decodes by content, not by file type.
+const asDataUrl = (file) => new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => reject(new Error('Could not read that file.')); r.readAsDataURL(file); });
 export async function compressImage(file, max = 1280, quality = 0.8) {
   if (!file) throw new Error('No photo was received. Please try again.');
-  if (file.size === 0) throw new Error('The camera returned an empty photo. Please take it again.');
+  if (file.size === 0) throw new Error('The file is empty. Please choose another one.');
+  // PDFs (and photo types the browser cannot shrink, such as HEIC) are sent as they are, up to the size limit
+  const raw = async () => {
+    if (file.size > 2.4e6) throw new Error('That file is too large (limit about 2.4 MB). Please choose a smaller one.');
+    return asDataUrl(file);
+  };
+  if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '')) return raw();
   const name = String(file.name || '').toLowerCase();
   if (/\.(heic|heif)$/.test(name) || /hei[cf]/.test(file.type || '')) {
     // Safari converts these itself; if it did not, decoding below fails with a clear message
   }
   let bitmap;
   try { bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { bitmap = null; }
-  if (!bitmap) bitmap = await new Promise((resolve, reject) => {
+  if (!bitmap) bitmap = await new Promise((resolve) => {
     const url = URL.createObjectURL(file); const img = new Image();
     img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not read that photo. Please take it again, or choose a JPG or PNG from your gallery.')); };
+    img.onerror = () => { URL.revokeObjectURL(url); resolve(null); };
     img.src = url;
   });
+  if (!bitmap) return raw(); // cannot be decoded here (e.g. HEIC): send the original file
   const w = bitmap.width || bitmap.naturalWidth; const h = bitmap.height || bitmap.naturalHeight;
   if (!w || !h) throw new Error('Could not read that photo. Please take it again.');
   const scale = Math.min(1, max / Math.max(w, h));
